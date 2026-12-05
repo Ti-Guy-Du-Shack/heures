@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mes heures">
+<meta name="theme-color" content="#123456">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Mes heures de consultant</title>
+<style>
+:root{
+  --bg:#f3f5f8; --card:#fff; --ink:#1b2430; --muted:#6b7685; --line:#e2e6ec;
+  --brand:#123456; --brand2:#1f5c99; --accent:#e8a317; --ok:#1e8a4c; --warn:#c0392b;
+  --r:14px;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0f141a; --card:#19212b; --ink:#e8edf3; --muted:#93a0b0; --line:#2a3441; --brand2:#5b9be0;}
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+header{background:var(--brand);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:19px;font-weight:600}
+main{padding:14px;max-width:720px;margin:0 auto}
+.card{background:var(--card);border-radius:var(--r);padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.card h2{margin:0 0 10px;font-size:16px}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input,select,textarea{width:100%;font-size:16px;padding:10px 11px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-family:inherit}
+textarea{min-height:64px;resize:vertical}
+.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
+button{font:inherit;font-size:16px;border:0;border-radius:11px;padding:11px 14px;cursor:pointer;background:var(--brand2);color:#fff}
+button.sec{background:transparent;color:var(--brand2);border:1px solid var(--line)}
+button.danger{background:var(--warn)}
+button.ok{background:var(--ok)}
+button.warn{background:var(--accent);color:#222}
+button.big{width:100%;padding:16px;font-size:18px;font-weight:600}
+button:disabled{opacity:.45}
+.btns{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}.btns>button{flex:1}
+.muted{color:var(--muted);font-size:13px}
+.timer{font-size:52px;font-weight:300;text-align:center;font-variant-numeric:tabular-nums;margin:8px 0 2px;letter-spacing:1px}
+.status{text-align:center;font-size:14px;color:var(--muted);min-height:20px}
+.status.paused{color:var(--accent);font-weight:600}
+.status.running{color:var(--ok);font-weight:600}
+.list .item{padding:11px 0;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.list .item:last-child{border-bottom:0}
+.item .main{flex:1;min-width:0}
+.item .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .s{font-size:13px;color:var(--muted)}
+.item .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;font-size:11px;padding:2px 7px;border-radius:20px;background:var(--line);color:var(--ink);margin-left:4px}
+.pill.inv{background:#d9f2e3;color:#14633a}
+.pill.no{background:#fdeccf;color:#8a5a00}
+.daygroup{font-size:13px;color:var(--muted);font-weight:600;margin:14px 0 2px;display:flex;justify-content:space-between}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1;background:none;color:var(--muted);border-radius:0;padding:8px 0 7px;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button .ic{font-size:21px;line-height:1}
+nav button.on{color:var(--brand2);font-weight:600}
+.hidden{display:none!important}
+.totals{display:flex;gap:10px;text-align:center}
+.totals>div{flex:1;background:var(--bg);border-radius:10px;padding:10px 4px}
+.totals b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.totals span{font-size:12px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:left}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.chk{width:22px;height:22px;flex:0 0 22px;margin-top:2px}
+.fab{position:fixed;right:18px;bottom:calc(84px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;font-size:30px;padding:0;box-shadow:0 4px 12px rgba(0,0,0,.25);z-index:4}
+/* Dialogues */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--card);width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom))}
+.sheet h3{margin:0 0 6px;font-size:18px}
+/* Verrou */
+#lock{position:fixed;inset:0;background:var(--brand);color:#fff;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+#lock h2{margin:0 0 6px;font-weight:500}
+#lock .dots{display:flex;gap:14px;margin:22px 0}
+#lock .dots i{width:15px;height:15px;border-radius:50%;border:2px solid #fff;display:block}
+#lock .dots i.f{background:#fff}
+#lock .pad{display:grid;grid-template-columns:repeat(3,76px);gap:14px}
+#lock .pad button{height:76px;border-radius:50%;background:rgba(255,255,255,.14);font-size:28px;padding:0}
+#lock .pad button.blank{visibility:hidden}
+#lock .msg{min-height:22px;color:#ffd27a;font-size:14px}
+#lock .link{background:none;color:#cfe0f5;font-size:14px;margin-top:18px;text-decoration:underline}
+#lock input{max-width:300px;text-align:center;text-transform:uppercase;letter-spacing:2px}
+.key{font-family:ui-monospace,Menlo,monospace;font-size:22px;letter-spacing:2px;background:rgba(255,255,255,.12);padding:12px 16px;border-radius:10px;margin:14px 0;user-select:all}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:60;opacity:0;transition:opacity .25s;pointer-events:none}
+.toast.on{opacity:.95}
+</style>
+</head>
+<body>
+
+<div id="lock"></div>
+
+<header><h1 id="title">Chrono</h1></header>
+
+<main>
+  <!-- ===== CHRONO ===== -->
+  <section id="v-chrono">
+    <div class="card">
+      <label for="tProject">Projet</label>
+      <select id="tProject"></select>
+      <label for="tDesc">Description du travail</label>
+      <textarea id="tDesc" placeholder="Ex. : révision procédure de passivation"></textarea>
+      <div class="timer" id="tClock">0:00:00</div>
+      <div class="status" id="tStatus">Prêt</div>
+      <div id="tBtns"></div>
+    </div>
+    <div class="card">
+      <h2>Aujourd'hui</h2>
+      <div class="totals" id="todayTotals"></div>
+      <div class="list" id="todayList"></div>
+    </div>
+  </section>
+
+  <!-- ===== ENTRÉES ===== -->
+  <section id="v-entries" class="hidden">
+    <div class="card">
+      <div class="row">
+        <div><label>Mois</label><input type="month" id="eMonth"></div>
+        <div><label>Projet</label><select id="eProject"></select></div>
+      </div>
+      <div class="totals" style="margin-top:12px" id="eTotals"></div>
+    </div>
+    <div class="card"><div class="list" id="eList"></div></div>
+    <button class="fab" id="eAdd" aria-label="Ajouter">+</button>
+  </section>
+
+  <!-- ===== PROJETS ===== -->
+  <section id="v-projects" class="hidden">
+    <div class="card">
+      <h2>Clients</h2>
+      <div class="list" id="cList"></div>
+      <div class="btns"><button class="sec" id="cAdd">+ Nouveau client</button></div>
+    </div>
+    <div class="card">
+      <h2>Projets</h2>
+      <label style="display:flex;align-items:center;gap:8px;margin:0 0 6px"><input type="checkbox" id="pShowClosed" style="width:auto"> Afficher les projets fermés</label>
+      <div class="list" id="pList"></div>
+      <div class="btns"><button class="sec" id="pAdd">+ Nouveau projet</button></div>
+    </div>
+  </section>
+
+  <!-- ===== RAPPORTS ===== -->
+  <section id="v-reports" class="hidden">
+    <div class="card">
+      <div class="row">
+        <div><label>Du</label><input type="date" id="rFrom"></div>
+        <div><label>Au</label><input type="date" id="rTo"></div>
+      </div>
+      <div class="row">
+        <div><label>Client</label><select id="rClient"></select></div>
+        <div><label>Projet</label><select id="rProject"></select></div>
+      </div>
+      <label>Facturation</label>
+      <select id="rInv">
+        <option value="all">Toutes les entrées</option>
+        <option value="no" selected>Non facturées seulement</option>
+        <option value="yes">Facturées seulement</option>
+      </select>
+      <div class="btns">
+        <button class="sec" id="rThisMonth">Ce mois</button>
+        <button class="sec" id="rLastMonth">Mois passé</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="totals" id="rTotals"></div>
+      <h2 style="margin-top:14px">Par projet</h2>
+      <table id="rByProject"></table>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h2 style="margin:0">Entrées</h2>
+        <button class="sec" id="rSelAll" style="padding:6px 10px;font-size:14px">Tout cocher</button>
+      </div>
+      <div class="list" id="rList"></div>
+      <div class="btns">
+        <button class="ok" id="rAssign">N° de facture aux entrées cochées</button>
+      </div>
+      <div class="btns">
+        <button class="sec" id="rCsv">Exporter CSV (Excel)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== RÉGLAGES ===== -->
+  <section id="v-settings" class="hidden">
+    <div class="card">
+      <h2>Mes informations</h2>
+      <label>Nom</label><input id="sName" placeholder="Ton nom ou entreprise">
+      <label>Prochain numéro de facture suggéré</label><input id="sNextInv" placeholder="Ex. : 2026-014">
+      <label>Arrondir les entrées manuelles au</label>
+      <select id="sRound">
+        <option value="0">Aucun arrondi</option>
+        <option value="6">6 minutes (0,1 h)</option>
+        <option value="15">15 minutes</option>
+      </select>
+      <div class="btns"><button id="sSave">Enregistrer</button></div>
+    </div>
+    <div class="card">
+      <h2>Sauvegarde</h2>
+      <p class="muted">Tes données restent seulement sur ce téléphone. Fais une sauvegarde régulièrement (Fichiers ou iCloud Drive).</p>
+      <p class="muted" id="sLastBackup"></p>
+      <div class="btns">
+        <button id="sExport">Créer une sauvegarde</button>
+        <button class="sec" id="sImport">Restaurer</button>
+      </div>
+      <input type="file" id="sFile" accept=".json,application/json" class="hidden">
+    </div>
+    <div class="card">
+      <h2>Sécurité</h2>
+      <div class="btns">
+        <button class="sec" id="sChangePin">Changer le NIP</button>
+        <button class="sec" id="sNewKey">Nouvelle clé de secours</button>
+      </div>
+      <div class="btns"><button class="sec" id="sLockNow">Verrouiller maintenant</button></div>
+    </div>
+    <p class="muted" style="text-align:center">Mes heures v1.0</p>
+  </section>
+</main>
+
+<nav id="nav">
+  <button data-v="chrono" class="on"><span class="ic">⏱</span>Chrono</button>
+  <button data-v="entries"><span class="ic">☰</span>Entrées</button>
+  <button data-v="projects"><span class="ic">📁</span>Projets</button>
+  <button data-v="reports"><span class="ic">📊</span>Rapports</button>
+  <button data-v="settings"><span class="ic">⚙</span>Réglages</button>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+/* ================= Stockage ================= */
+const KEY='heures_v1', AUTH='heures_auth';
+const blank=()=>({clients:[],projects:[],entries:[],timer:null,settings:{name:'',nextInv:'',round:'0'},lastBackup:null});
+let S;
+function load(){try{S=Object.assign(blank(),JSON.parse(localStorage.getItem(KEY)||'{}'));}catch(e){S=blank();}
+  S.settings=Object.assign(blank().settings,S.settings||{});}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Erreur de sauvegarde : '+e.message);}}
+load();
+
+/* ================= Utilitaires ================= */
+const $=id=>document.getElementById(id);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const hm=d=>pad(d.getHours())+':'+pad(d.getMinutes());
+const today=()=>ymd(new Date());
+const fmtH=h=>(Math.round(h*100)/100).toLocaleString('fr-CA',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmt$=v=>v.toLocaleString('fr-CA',{style:'currency',currency:'CAD'});
+const fmtClock=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/3600)+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60);};
+const dayLabel=d=>new Date(d+'T12:00').toLocaleDateString('fr-CA',{weekday:'long',day:'numeric',month:'long'});
+function toMin(t){if(!t)return null;const[a,b]=t.split(':').map(Number);return a*60+b;}
+function entryHours(e){
+  if(e.hours!=null&&e.hours!=='')return Number(e.hours)||0;
+  const s=toMin(e.start),f=toMin(e.end);if(s==null||f==null)return 0;
+  let m=f-s;if(m<0)m+=1440;m-=Number(e.pauseMin)||0;return Math.max(0,m/60);
+}
+const client=id=>S.clients.find(c=>c.id===id);
+const project=id=>S.projects.find(p=>p.id===id);
+function rateOf(e){const p=project(e.projectId);if(!p)return 0;if(p.rate!==''&&p.rate!=null)return Number(p.rate)||0;const c=client(p.clientId);return c?Number(c.rate)||0:0;}
+const amount=e=>entryHours(e)*rateOf(e);
+function projLabel(p){if(!p)return '(projet supprimé)';const c=client(p.clientId);return (c?c.name+' — ':'')+p.name+(p.number?' ('+p.number+')':'');}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2200);}
+
+/* ================= NIP / verrou ================= */
+async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
+function getAuth(){try{return JSON.parse(localStorage.getItem(AUTH)||'null');}catch(e){return null;}}
+function randKey(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const r=crypto.getRandomValues(new Uint8Array(16));let k='';r.forEach((x,i)=>{k+=a[x%a.length];if(i%4===3&&i<15)k+='-';});return k;}
+const normKey=k=>k.toUpperCase().replace(/[^A-Z0-9]/g,'');
+async function setPin(pin,keepKey){
+  const a=getAuth()||{};a.salt=a.salt||uid();a.pin=await sha(a.salt+pin);
+  let key=null;if(!keepKey||!a.rk){key=randKey();a.rk=await sha(a.salt+normKey(key));}
+  localStorage.setItem(AUTH,JSON.stringify(a));return key;
+}
+let unlocked=false,hiddenAt=0;
+function lockScreen(){unlocked=false;closeSheet();const a=getAuth();a?pinPad('Entre ton NIP',checkPin):setupPin();}
+function pinPad(title,onDone,sub=''){
+  const L=$('lock');L.classList.remove('hidden');let v='';
+  L.innerHTML=`<h2>${esc(title)}</h2><div class="muted" style="color:#cfe0f5">${esc(sub)}</div><div class="dots">${'<i></i>'.repeat(6)}</div><div class="msg" id="lMsg"></div>
+  <div class="pad">${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(k=>`<button class="${k===''?'blank':''}" data-k="${k}">${k}</button>`).join('')}</div>
+  ${getAuth()&&title==='Entre ton NIP'?'<button class="link" id="lForgot">NIP oublié ?</button>':''}`;
+  const dots=[...L.querySelectorAll('.dots i')];
+  const draw=()=>dots.forEach((d,i)=>d.classList.toggle('f',i<v.length));
+  L.querySelectorAll('.pad button').forEach(b=>b.onclick=async()=>{
+    const k=b.dataset.k;if(k==='⌫'){v=v.slice(0,-1);}else if(v.length<6){v+=k;}draw();
+    if(v.length===6){const p=v;v='';setTimeout(draw,150);await onDone(p);}
+  });
+  const f=$('lForgot');if(f)f.onclick=recoverFlow;
+}
+const lmsg=m=>{const e=$('lMsg');if(e)e.textContent=m;};
+async function checkPin(p){const a=getAuth();if(await sha(a.salt+p)===a.pin){unlock();}else{lmsg('NIP incorrect');}}
+function unlock(){unlocked=true;$('lock').classList.add('hidden');$('lock').innerHTML='';render();}
+function setupPin(){
+  pinPad('Choisis un NIP à 6 chiffres',p1=>{
+    pinPad('Confirme ton NIP',async p2=>{
+      if(p1!==p2){setupPin();setTimeout(()=>lmsg('Les NIP ne correspondent pas'),10);return;}
+      const key=await setPin(p1,false);showKey(key,unlock);
+    });
+  },'Il protège l’accès à l’app sur ce téléphone');
+}
+function showKey(key,next){
+  const L=$('lock');L.innerHTML=`<h2>Ta clé de secours</h2>
+  <p style="max-width:340px">Note-la dans un endroit sûr (ou mets-la dans ton portefeuille). Elle permet de changer le NIP si tu l'oublies.</p>
+  <div class="key">${key}</div>
+  <button class="warn" id="lCopy">Copier</button>
+  <button class="link" id="lOk">C'est noté, continuer</button>`;
+  $('lCopy').onclick=()=>{navigator.clipboard?.writeText(key).then(()=>toast('Clé copiée'));};
+  $('lOk').onclick=next;
+}
+function recoverFlow(){
+  const L=$('lock');L.innerHTML=`<h2>NIP oublié</h2><p>Entre ta clé de secours</p>
+  <input id="lKey" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters">
+  <div class="msg" id="lMsg"></div>
+  <div class="btns" style="width:100%;max-width:300px"><button class="sec" id="lBack" style="color:#fff">Retour</button><button class="warn" id="lGo">Valider</button></div>`;
+  $('lBack').onclick=lockScreen;
+  $('lGo').onclick=async()=>{const a=getAuth();
+    if(await sha(a.salt+normKey($('lKey').value))===a.rk){
+      pinPad('Nouveau NIP',p1=>pinPad('Confirme le nouveau NIP',async p2=>{
+        if(p1!==p2){recoverFlow();return;}await setPin(p1,true);toast('NIP changé');unlock();}));
+    }else lmsg('Clé de secours invalide');};
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){hiddenAt=Date.now();}
+  else{if(unlocked&&Date.now()-hiddenAt>60000)lockScreen();else if(unlocked)render();}
+});
+
+/* ================= Navigation ================= */
+const titles={chrono:'Chrono',entries:'Entrées',projects:'Clients et projets',reports:'Rapports',settings:'Réglages'};
+let view='chrono';
+$('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('hidden',s.id!=='v-'+view));
+  $('title').textContent=titles[view];render();window.scrollTo(0,0);};
+function render(){if(!unlocked)return;({chrono:rChrono,entries:rEntries,projects:rProjects,reports:rReports,settings:rSettings})[view]();}
+
+function projectOptions(sel,{all=false,allLabel='Tous les projets',includeClosed=false,clientId=null}={}){
+  let ps=S.projects.filter(p=>(includeClosed||!p.closed||p.id===sel)&&(!clientId||p.clientId===clientId));
+  ps.sort((a,b)=>projLabel(a).localeCompare(projLabel(b),'fr'));
+  return (all?`<option value="">${allLabel}</option>`:'')+ps.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(projLabel(p))}${p.closed?' [fermé]':''}</option>`).join('');
+}
+
+/* ================= Chrono ================= */
+let tick=null;
+function timerElapsed(t){if(!t)return 0;const now=t.pausedAt||Date.now();return now-t.startTs-(t.pausedMs||0);}
+function rChrono(){
+  const t=S.timer;
+  if(!S.projects.filter(p=>!p.closed).length){
+    $('tProject').innerHTML='<option value="">Crée d’abord un projet (onglet Projets)</option>';
+  }else $('tProject').innerHTML=projectOptions(t?t.projectId:(S.lastProject||''));
+  if(t){$('tDesc').value=t.desc||'';}
+  $('tProject').disabled=false;
+  const B=$('tBtns');
+  if(!t){B.innerHTML='<button class="big ok" id="bStart">▶ Démarrer</button>';$('bStart').onclick=startTimer;}
+  else if(t.pausedAt){B.innerHTML='<div class="btns"><button class="big" id="bResume">▶ Reprendre</button><button class="big danger" id="bStop">■ Arrêter</button></div>';
+    $('bResume').onclick=resumeTimer;$('bStop').onclick=stopTimer;}
+  else{B.innerHTML='<div class="btns"><button class="big warn" id="bPause">❚❚ Pause</button><button class="big danger" id="bStop">■ Arrêter</button></div>';
+    $('bPause').onclick=pauseTimer;$('bStop').onclick=stopTimer;}
+  const st=$('tStatus');
+  if(!t){st.className='status';st.textContent='Prêt';}
+  else if(t.pausedAt){st.className='status paused';st.textContent='En pause depuis '+hm(new Date(t.pausedAt));}
+  else{st.className='status running';st.textContent='En cours depuis '+hm(new Date(t.startTs))+(t.pausedMs?' · pauses : '+Math.round(t.pausedMs/60000)+' min':'');}
+  clearInterval(tick);const upd=()=>$('tClock').textContent=fmtClock(timerElapsed(S.timer));upd();
+  if(t&&!t.pausedAt)tick=setInterval(upd,1000);
+  // aujourd'hui
+  const es=S.entries.filter(e=>e.date===today()).sort((a,b)=>(a.start||'').localeCompare(b.start||''));
+  const h=es.reduce((s,e)=>s+entryHours(e),0),m=es.reduce((s,e)=>s+amount(e),0);
+  $('todayTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmt$(m)}</b><span>valeur</span></div>`;
+  $('todayList').innerHTML=es.length?es.map(itemHTML).join(''):'<p class="muted">Aucune entrée aujourd’hui.</p>';
+  bindItems($('todayList'));
+}
+$('tProject').onchange=()=>{if(S.timer){S.timer.projectId=$('tProject').value;}S.lastProject=$('tProject').value;save();};
+$('tDesc').oninput=()=>{if(S.timer){S.timer.desc=$('tDesc').value;save();}};
+function startTimer(){
+  const pid=$('tProject').value;if(!pid){toast('Choisis un projet');return;}
+  S.timer={projectId:pid,desc:$('tDesc').value,startTs:Date.now(),pausedMs:0,pausedAt:null};S.lastProject=pid;save();rChrono();
+}
+function pauseTimer(){S.timer.pausedAt=Date.now();save();rChrono();}
+function resumeTimer(){const t=S.timer;t.pausedMs+=Date.now()-t.pausedAt;t.pausedAt=null;save();rChrono();}
+function stopTimer(){
+  const t=S.timer;const end=t.pausedAt||Date.now();
+  const st=new Date(t.startTs),en=new Date(end);
+  const e={id:uid(),projectId:$('tProject').value||t.projectId,date:ymd(st),start:hm(st),end:hm(en),
+    pauseMin:Math.round((t.pausedMs||0)/60000),hours:null,desc:$('tDesc').value,invoiceNo:'',created:Date.now()};
+  S.entries.push(e);S.timer=null;$('tDesc').value='';save();render();
+  editEntry(e,false);toast('Temps enregistré');
+}
+
+/* ================= Entrées ================= */
+function itemHTML(e){
+  const p=project(e.projectId);
+  const time=e.start&&e.end?`${e.start}–${e.end}${Number(e.pauseMin)?' (pause '+e.pauseMin+' min)':''}`:'';
+  return `<div class="item" data-id="${e.id}"><div class="main"><div class="t">${esc(projLabel(p))}</div>
+  <div class="s">${esc(e.desc||'—')}</div><div class="s">${time}${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
+  <div class="r"><b>${fmtH(entryHours(e))} h</b><div class="s">${fmt$(amount(e))}</div></div></div>`;
+}
+function bindItems(root){root.querySelectorAll('.item[data-id]').forEach(el=>el.onclick=ev=>{
+  if(ev.target.matches('input'))return;const e=S.entries.find(x=>x.id===el.dataset.id);if(e)editEntry(e,false);});}
+function rEntries(){
+  if(!$('eMonth').value)$('eMonth').value=today().slice(0,7);
+  const pv=$('eProject').value;$('eProject').innerHTML=projectOptions(pv,{all:true,includeClosed:true});
+  const mo=$('eMonth').value,pid=$('eProject').value;
+  const es=S.entries.filter(e=>e.date.startsWith(mo)&&(!pid||e.projectId===pid)).sort((a,b)=>(b.date+(b.start||'')).localeCompare(a.date+(a.start||'')));
+  const h=es.reduce((s,e)=>s+entryHours(e),0),m=es.reduce((s,e)=>s+amount(e),0),nf=es.filter(e=>!e.invoiceNo).reduce((s,e)=>s+amount(e),0);
+  $('eTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmt$(m)}</b><span>total</span></div><div><b>${fmt$(nf)}</b><span>non facturé</span></div>`;
+  let html='',cur='';
+  es.forEach(e=>{if(e.date!==cur){cur=e.date;const dh=es.filter(x=>x.date===cur).reduce((s,x)=>s+entryHours(x),0);
+    html+=`<div class="daygroup"><span>${dayLabel(cur)}</span><span>${fmtH(dh)} h</span></div>`;}html+=itemHTML(e);});
+  $('eList').innerHTML=html||'<p class="muted">Aucune entrée pour ce mois.</p>';bindItems($('eList'));
+}
+$('eMonth').onchange=rEntries;$('eProject').onchange=rEntries;
+$('eAdd').onclick=()=>{
+  if(!S.projects.length){toast('Crée d’abord un client et un projet');return;}
+  editEntry({id:uid(),projectId:S.lastProject||'',date:today(),start:'',end:'',pauseMin:0,hours:null,desc:'',invoiceNo:'',created:Date.now()},true);
+};
+
+function roundH(h){const r=Number(S.settings.round)||0;if(!r)return h;const step=r/60;return Math.round(h/step)*step;}
+function editEntry(e,isNew){
+  openSheet(`<h3>${isNew?'Nouvelle entrée':'Modifier l’entrée'}</h3>
+  <label>Projet</label><select id="fP">${projectOptions(e.projectId,{includeClosed:!isNew})}</select>
+  <label>Date</label><input type="date" id="fD" value="${e.date}">
+  <div class="row"><div><label>Début</label><input type="time" id="fS" value="${e.start||''}"></div>
+  <div><label>Fin</label><input type="time" id="fE" value="${e.end||''}"></div>
+  <div><label>Pause (min)</label><input type="number" inputmode="numeric" min="0" id="fPa" value="${e.pauseMin||0}"></div></div>
+  <label>Heures (calculées ou à entrer directement)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="fH" value="${e.hours!=null&&e.hours!==''?e.hours:''}" placeholder="">
+  <div class="muted" id="fCalc"></div>
+  <label>Description</label><textarea id="fDe">${esc(e.desc)}</textarea>
+  <label>N° de facture</label><input id="fI" value="${esc(e.invoiceNo)}" placeholder="Vide = non facturé">
+  <div class="btns">${isNew?'':'<button class="danger" id="fDel">Supprimer</button>'}<button class="sec" id="fCancel">Annuler</button><button id="fSave">Enregistrer</button></div>`);
+  const calc=()=>{const tmp={start:$('fS').value,end:$('fE').value,pauseMin:$('fPa').value,hours:null};
+    const h=entryHours(tmp);const r=roundH(h);
+    $('fH').placeholder=tmp.start&&tmp.end?fmtH(r).replace(',','.'):'Ex. : 2.5';
+    $('fCalc').textContent=tmp.start&&tmp.end?`Calcul : ${fmtH(h)} h${r!==h?' → arrondi '+fmtH(r)+' h':''} (laisse « Heures » vide pour utiliser ce calcul)`:'';};
+  ['fS','fE','fPa'].forEach(i=>$(i).oninput=calc);calc();
+  $('fCancel').onclick=()=>{closeSheet();render();};
+  if(!isNew)$('fDel').onclick=()=>{if(confirm('Supprimer cette entrée ?')){S.entries=S.entries.filter(x=>x.id!==e.id);save();closeSheet();render();}};
+  $('fSave').onclick=()=>{
+    const pid=$('fP').value;if(!pid){toast('Choisis un projet');return;}
+    const hv=$('fH').value.trim().replace(',','.');
+    const n={...e,projectId:pid,date:$('fD').value||today(),start:$('fS').value,end:$('fE').value,pauseMin:Number($('fPa').value)||0,
+      desc:$('fDe').value.trim(),invoiceNo:$('fI').value.trim(),hours:null};
+    if(hv!=='')n.hours=Number(hv);
+    else if(n.start&&n.end){const h=entryHours(n),r=roundH(h);if(r!==h)n.hours=Math.round(r*100)/100;}
+    else{toast('Entre début/fin ou les heures');return;}
+    const i=S.entries.findIndex(x=>x.id===e.id);if(i>=0)S.entries[i]=n;else S.entries.push(n);
+    S.lastProject=pid;save();closeSheet();toast('Entrée enregistrée');render();
+  };
+}
+
+/* ================= Clients & projets ================= */
+function rProjects(){
+  const cs=[...S.clients].sort((a,b)=>a.name.localeCompare(b.name,'fr'));
+  $('cList').innerHTML=cs.map(c=>`<div class="item" data-c="${c.id}"><div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.contact||'')}</div></div><div class="r">${c.rate?fmt$(Number(c.rate))+'/h':''}</div></div>`).join('')||'<p class="muted">Aucun client.</p>';
+  $('cList').querySelectorAll('[data-c]').forEach(el=>el.onclick=()=>editClient(client(el.dataset.c)));
+  const show=$('pShowClosed').checked;
+  const ps=S.projects.filter(p=>show||!p.closed).sort((a,b)=>projLabel(a).localeCompare(projLabel(b),'fr'));
+  $('pList').innerHTML=ps.map(p=>{const h=S.entries.filter(e=>e.projectId===p.id).reduce((s,e)=>s+entryHours(e),0);
+    const r=p.rate!==''&&p.rate!=null?Number(p.rate):Number(client(p.clientId)?.rate||0);
+    return `<div class="item" data-p="${p.id}"><div class="main"><div class="t">${esc(p.name)}${p.closed?'<span class="pill">fermé</span>':''}</div>
+    <div class="s">${esc(client(p.clientId)?.name||'Sans client')}${p.number?' · N° '+esc(p.number):''}${p.po?' · BC '+esc(p.po):''}</div></div>
+    <div class="r">${fmtH(h)} h<div class="s">${r?fmt$(r)+'/h':''}</div></div></div>`;}).join('')||'<p class="muted">Aucun projet.</p>';
+  $('pList').querySelectorAll('[data-p]').forEach(el=>el.onclick=()=>editProject(project(el.dataset.p)));
+}
+$('pShowClosed').onchange=rProjects;
+$('cAdd').onclick=()=>editClient(null);
+$('pAdd').onclick=()=>{if(!S.clients.length){toast('Crée d’abord un client');editClient(null);return;}editProject(null);};
+function editClient(c){
+  const n=!c;c=c||{id:uid(),name:'',contact:'',email:'',phone:'',address:'',rate:'',notes:''};
+  openSheet(`<h3>${n?'Nouveau client':'Client'}</h3>
+  <label>Nom du client</label><input id="cN" value="${esc(c.name)}">
+  <label>Taux horaire par défaut ($/h)</label><input type="number" inputmode="decimal" step="0.01" id="cR" value="${esc(c.rate)}">
+  <label>Personne-ressource</label><input id="cC" value="${esc(c.contact)}">
+  <div class="row"><div><label>Courriel</label><input type="email" id="cE" value="${esc(c.email)}"></div><div><label>Téléphone</label><input type="tel" id="cT" value="${esc(c.phone)}"></div></div>
+  <label>Adresse</label><textarea id="cA">${esc(c.address)}</textarea>
+  <label>Notes</label><textarea id="cNo">${esc(c.notes)}</textarea>
+  <div class="btns">${n?'':'<button class="danger" id="cDel">Supprimer</button>'}<button class="sec" id="cX">Annuler</button><button id="cS">Enregistrer</button></div>`);
+  $('cX').onclick=closeSheet;
+  if(!n)$('cDel').onclick=()=>{if(S.projects.some(p=>p.clientId===c.id)){alert('Ce client a des projets. Supprime ou déplace ses projets d’abord.');return;}
+    if(confirm('Supprimer ce client ?')){S.clients=S.clients.filter(x=>x.id!==c.id);save();closeSheet();render();}};
+  $('cS').onclick=()=>{const name=$('cN').value.trim();if(!name){toast('Nom requis');return;}
+    Object.assign(c,{name,rate:$('cR').value,contact:$('cC').value.trim(),email:$('cE').value.trim(),phone:$('cT').value.trim(),address:$('cA').value.trim(),notes:$('cNo').value.trim()});
+    if(n)S.clients.push(c);save();closeSheet();render();};
+}
+function editProject(p){
+  const n=!p;p=p||{id:uid(),clientId:S.clients[0]?.id||'',name:'',number:'',po:'',rate:'',budgetH:'',desc:'',closed:false};
+  const used=S.entries.filter(e=>e.projectId===p.id).reduce((s,e)=>s+entryHours(e),0);
+  openSheet(`<h3>${n?'Nouveau projet':'Projet'}</h3>
+  <label>Client</label><select id="pC">${S.clients.map(c=>`<option value="${c.id}" ${c.id===p.clientId?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
+  <label>Nom du projet / mandat</label><input id="pN" value="${esc(p.name)}">
+  <div class="row"><div><label>N° de projet</label><input id="pNu" value="${esc(p.number)}"></div><div><label>Bon de commande (BC)</label><input id="pPo" value="${esc(p.po)}"></div></div>
+  <div class="row"><div><label>Taux ($/h)</label><input type="number" inputmode="decimal" step="0.01" id="pR" value="${esc(p.rate)}" placeholder="Taux du client"></div>
+  <div><label>Budget (heures)</label><input type="number" inputmode="decimal" step="0.5" id="pB" value="${esc(p.budgetH)}"></div></div>
+  ${!n&&p.budgetH?`<div class="muted">Utilisé : ${fmtH(used)} h sur ${fmtH(Number(p.budgetH))} h (${Math.round(used/Number(p.budgetH)*100)} %)</div>`:''}
+  <label>Description / informations</label><textarea id="pD">${esc(p.desc)}</textarea>
+  <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="pCl" style="width:auto" ${p.closed?'checked':''}> Projet fermé (caché du chrono)</label>
+  <div class="btns">${n?'':'<button class="danger" id="pDel">Supprimer</button>'}<button class="sec" id="pX">Annuler</button><button id="pS">Enregistrer</button></div>`);
+  $('pX').onclick=closeSheet;
+  if(!n)$('pDel').onclick=()=>{const cnt=S.entries.filter(e=>e.projectId===p.id).length;
+    if(cnt){alert(`Ce projet a ${cnt} entrée(s). Ferme-le plutôt que de le supprimer.`);return;}
+    if(confirm('Supprimer ce projet ?')){S.projects=S.projects.filter(x=>x.id!==p.id);save();closeSheet();render();}};
+  $('pS').onclick=()=>{const name=$('pN').value.trim();if(!name){toast('Nom requis');return;}
+    Object.assign(p,{clientId:$('pC').value,name,number:$('pNu').value.trim(),po:$('pPo').value.trim(),rate:$('pR').value,budgetH:$('pB').value,desc:$('pD').value.trim(),closed:$('pCl').checked});
+    if(n)S.projects.push(p);save();closeSheet();render();};
+}
+
+/* ================= Rapports ================= */
+function monthRange(off){const d=new Date();const a=new Date(d.getFullYear(),d.getMonth()+off,1),b=new Date(d.getFullYear(),d.getMonth()+off+1,0);return[ymd(a),ymd(b)];}
+let rSel=new Set();
+function rFiltered(){
+  const f=$('rFrom').value,t=$('rTo').value,c=$('rClient').value,p=$('rProject').value,inv=$('rInv').value;
+  return S.entries.filter(e=>(!f||e.date>=f)&&(!t||e.date<=t)&&(!p||e.projectId===p)&&(!c||project(e.projectId)?.clientId===c)
+    &&(inv==='all'||(inv==='no'?!e.invoiceNo:!!e.invoiceNo))).sort((a,b)=>(a.date+(a.start||'')).localeCompare(b.date+(b.start||'')));
+}
+function rReports(){
+  if(!$('rFrom').value){const[a,b]=monthRange(0);$('rFrom').value=a;$('rTo').value=b;}
+  const cv=$('rClient').value;$('rClient').innerHTML='<option value="">Tous les clients</option>'+[...S.clients].sort((a,b)=>a.name.localeCompare(b.name,'fr')).map(c=>`<option value="${c.id}" ${c.id===cv?'selected':''}>${esc(c.name)}</option>`).join('');
+  const pv=$('rProject').value;$('rProject').innerHTML=projectOptions(pv,{all:true,includeClosed:true,clientId:$('rClient').value||null});
+  const es=rFiltered();rSel=new Set([...rSel].filter(id=>es.some(e=>e.id===id)));
+  const h=es.reduce((s,e)=>s+entryHours(e),0),m=es.reduce((s,e)=>s+amount(e),0);
+  $('rTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmt$(m)}</b><span>montant (avant taxes)</span></div><div><b>${es.length}</b><span>entrées</span></div>`;
+  const by={};es.forEach(e=>{const k=e.projectId;by[k]=by[k]||{h:0,m:0};by[k].h+=entryHours(e);by[k].m+=amount(e);});
+  const rows=Object.entries(by).sort((a,b)=>projLabel(project(a[0])).localeCompare(projLabel(project(b[0])),'fr'));
+  $('rByProject').innerHTML=rows.length?'<tr><th>Projet</th><th class="n">Heures</th><th class="n">Montant</th></tr>'+rows.map(([k,v])=>`<tr><td>${esc(projLabel(project(k)))}</td><td class="n">${fmtH(v.h)}</td><td class="n">${fmt$(v.m)}</td></tr>`).join(''):'<tr><td class="muted">Rien pour ces filtres.</td></tr>';
+  $('rList').innerHTML=es.map(e=>`<div class="item" data-id="${e.id}"><input type="checkbox" class="chk" data-s="${e.id}" ${rSel.has(e.id)?'checked':''}>
+    <div class="main"><div class="t">${e.date} · ${esc(project(e.projectId)?.name||'')}</div><div class="s">${esc(e.desc||'—')}</div>
+    <div class="s">${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
+    <div class="r"><b>${fmtH(entryHours(e))} h</b><div class="s">${fmt$(amount(e))}</div></div></div>`).join('')||'<p class="muted">Aucune entrée.</p>';
+  $('rList').querySelectorAll('[data-s]').forEach(cb=>cb.onchange=()=>{cb.checked?rSel.add(cb.dataset.s):rSel.delete(cb.dataset.s);updAssign();});
+  bindItems($('rList'));updAssign();
+}
+function updAssign(){$('rAssign').textContent=rSel.size?`N° de facture aux ${rSel.size} entrée(s) cochée(s)`:'Coche des entrées pour leur donner un n° de facture';$('rAssign').disabled=!rSel.size;}
+['rFrom','rTo','rProject','rInv'].forEach(i=>$(i).onchange=rReports);
+$('rClient').onchange=()=>{$('rProject').value='';rReports();};
+$('rThisMonth').onclick=()=>{const[a,b]=monthRange(0);$('rFrom').value=a;$('rTo').value=b;rReports();};
+$('rLastMonth').onclick=()=>{const[a,b]=monthRange(-1);$('rFrom').value=a;$('rTo').value=b;rReports();};
+$('rSelAll').onclick=()=>{const es=rFiltered();if(rSel.size===es.length)rSel.clear();else es.forEach(e=>rSel.add(e.id));rReports();};
+function bumpInv(s){const m=s.match(/^(.*?)(\d+)(\D*)$/);if(!m)return s;const n=String(Number(m[2])+1).padStart(m[2].length,'0');return m[1]+n+m[3];}
+$('rAssign').onclick=()=>{
+  const sel=S.entries.filter(e=>rSel.has(e.id));const h=sel.reduce((s,e)=>s+entryHours(e),0),m=sel.reduce((s,e)=>s+amount(e),0);
+  openSheet(`<h3>Numéro de facture</h3><p class="muted">${sel.length} entrée(s) · ${fmtH(h)} h · ${fmt$(m)} avant taxes</p>
+  <label>N° de facture</label><input id="aI" value="${esc(S.settings.nextInv)}">
+  <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="aBump" style="width:auto" checked> Augmenter le prochain numéro suggéré</label>
+  <div class="btns"><button class="sec" id="aClear">Retirer le n°</button><button class="sec" id="aX">Annuler</button><button class="ok" id="aOk">Appliquer</button></div>`);
+  $('aX').onclick=closeSheet;
+  $('aClear').onclick=()=>{sel.forEach(e=>e.invoiceNo='');save();rSel.clear();closeSheet();toast('N° retiré');rReports();};
+  $('aOk').onclick=()=>{const v=$('aI').value.trim();if(!v){toast('Entre un numéro');return;}
+    sel.forEach(e=>e.invoiceNo=v);if($('aBump').checked)S.settings.nextInv=bumpInv(v);
+    save();rSel.clear();closeSheet();toast('Facture '+v+' appliquée');rReports();};
+};
+$('rCsv').onclick=()=>{
+  const es=rFiltered();if(!es.length){toast('Rien à exporter');return;}
+  const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';const num=v=>(Math.round(v*100)/100).toFixed(2).replace('.',',');
+  const lines=[['Date','Client','Projet','N° projet','BC','Début','Fin','Pause (min)','Heures','Taux','Montant','Description','N° facture'].map(q).join(';')];
+  es.forEach(e=>{const p=project(e.projectId)||{};lines.push([e.date,client(p.clientId)?.name,p.name,p.number,p.po,e.start,e.end,e.pauseMin||0,num(entryHours(e)),num(rateOf(e)),num(amount(e)),e.desc,e.invoiceNo].map((v,i)=>[7,8,9,10].includes(i)?v:q(v)).join(';'));});
+  shareFile('﻿'+lines.join('\r\n'),`heures_${$('rFrom').value||'debut'}_${$('rTo').value||'fin'}.csv`,'text/csv');
+};
+
+/* ================= Réglages / sauvegarde ================= */
+function rSettings(){
+  $('sName').value=S.settings.name;$('sNextInv').value=S.settings.nextInv;$('sRound').value=S.settings.round;
+  $('sLastBackup').textContent=S.lastBackup?'Dernière sauvegarde : '+new Date(S.lastBackup).toLocaleString('fr-CA'):'Aucune sauvegarde encore.';
+}
+$('sSave').onclick=()=>{S.settings.name=$('sName').value.trim();S.settings.nextInv=$('sNextInv').value.trim();S.settings.round=$('sRound').value;save();toast('Enregistré');};
+async function shareFile(text,name,type){
+  const file=new File([text],name,{type});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return true;}catch(e){if(e.name==='AbortError')return false;}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);return true;
+}
+$('sExport').onclick=async()=>{
+  const data={app:'mes-heures',version:1,exported:new Date().toISOString(),data:{...S,lastBackup:null}};
+  const ok=await shareFile(JSON.stringify(data,null,1),`mes-heures-sauvegarde-${today()}.json`,'application/json');
+  if(ok){S.lastBackup=Date.now();save();rSettings();}
+};
+$('sImport').onclick=()=>$('sFile').click();
+$('sFile').onchange=async()=>{
+  const f=$('sFile').files[0];if(!f)return;
+  try{const j=JSON.parse(await f.text());if(j.app!=='mes-heures'||!j.data)throw new Error('Fichier non reconnu');
+    const d=j.data;if(!confirm(`Restaurer ${d.entries?.length||0} entrées, ${d.projects?.length||0} projets et ${d.clients?.length||0} clients ?\nLes données actuelles seront remplacées.`))return;
+    S=Object.assign(blank(),d);S.settings=Object.assign(blank().settings,d.settings||{});S.lastBackup=Date.now();save();toast('Restauration terminée');render();
+  }catch(e){alert('Impossible de restaurer : '+e.message);}
+  $('sFile').value='';
+};
+$('sChangePin').onclick=()=>{
+  pinPad('NIP actuel',async p=>{const a=getAuth();if(await sha(a.salt+p)!==a.pin){lmsg('NIP incorrect');return;}
+    pinPad('Nouveau NIP',p1=>pinPad('Confirme le nouveau NIP',async p2=>{if(p1!==p2){toast('Les NIP ne correspondent pas');unlock();return;}
+      await setPin(p1,true);toast('NIP changé');unlock();}));});
+};
+$('sNewKey').onclick=()=>{
+  pinPad('Entre ton NIP',async p=>{const a=getAuth();if(await sha(a.salt+p)!==a.pin){lmsg('NIP incorrect');return;}
+    const key=randKey();a.rk=await sha(a.salt+normKey(key));localStorage.setItem(AUTH,JSON.stringify(a));showKey(key,unlock);});
+};
+$('sLockNow').onclick=lockScreen;
+
+/* ================= Feuille (dialogue) ================= */
+function openSheet(html){closeSheet();const o=document.createElement('div');o.className='overlay';o.id='sheet';
+  o.innerHTML=`<div class="sheet">${html}</div>`;o.onclick=e=>{if(e.target===o)closeSheet();};document.body.appendChild(o);}
+function closeSheet(){$('sheet')?.remove();}
+
+/* ================= Démarrage ================= */
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+lockScreen();
+</script>
+</body>
+</html>
