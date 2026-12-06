@@ -37,6 +37,17 @@ header h1{margin:0;font-size:19px;font-weight:600;flex:1}
 .att .x{position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:50%;padding:0;font-size:14px;line-height:24px;background:rgba(0,0,0,.6);color:#fff;z-index:2}
 .viewer img{width:100%;border-radius:8px;background:#fff}
 .viewer iframe{width:100%;height:65vh;border:1px solid var(--line);border-radius:8px;background:#fff}
+.hid{display:none!important}
+#pe{position:fixed;inset:0;z-index:40;background:var(--bg);overflow:auto;padding:calc(10px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom))}
+#pe .sh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}#pe .sh h2{margin:0;font-size:18px}
+#pe input[type=range]{padding:0;border:0}
+.seg{display:flex;gap:4px;background:var(--card);border-radius:12px;padding:4px;margin-bottom:10px}
+.seg button{flex:1;min-height:42px;border:0;background:none;color:var(--ink);border-radius:9px;font-weight:700;font-size:15px;padding:6px}
+.seg .on{background:var(--brand2);color:#fff}
+.stage{position:relative;width:100%;height:min(50vh,520px);touch-action:none;user-select:none;-webkit-user-select:none;background:#000;border-radius:12px;overflow:hidden}
+.stage canvas{position:absolute}.stage svg{position:absolute;inset:0;width:100%;height:100%}
+.loupe{position:absolute;width:120px;height:120px;border-radius:50%;border:3px solid #fff;box-shadow:0 6px 18px rgba(0,0,0,.55);pointer-events:none;background:#000}
+.busy{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.6);color:#fff;font-weight:700}
 .logoprev{max-height:90px;max-width:220px;object-fit:contain;border:1px solid var(--line);border-radius:10px;padding:6px;background:#fff;display:block;margin:6px 0}
 main{padding:14px;max-width:720px;margin:0 auto}
 .card{background:var(--card);border-radius:var(--r);padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
@@ -275,12 +286,23 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   <button data-v="settings"><span class="ic">⚙</span>Réglages</button>
 </nav>
 
+<section id="pe" class="hid">
+<div class="sh"><button type="button" class="sec" id="peX">Annuler</button><h2>Retoucher</h2><button type="button" id="peOk">Terminé</button></div>
+<div class="seg" id="peMode"><button type="button" data-m="rect" class="on">Recadrer</button><button type="button" data-m="persp">Redresser (4 coins)</button></div>
+<div class="stage" id="peStage"><canvas id="peCv"></canvas><svg id="peSvg" aria-label="Zone de recadrage"></svg><canvas id="peLoupe" class="loupe hid"></canvas><div class="busy hid" id="peBusy">Traitement…</div></div>
+<p class="muted" id="peHint"></p>
+<div class="chips" id="peFmt"><button type="button" class="chip on" data-f="free">Image entière</button><button type="button" class="chip" id="peRot">Pivoter ↻</button><button type="button" class="chip" id="peReset">Réinitialiser</button></div>
+<label for="peB">Luminosité</label><input type="range" id="peB" min="-50" max="50" value="0">
+<label for="peC">Contraste</label><input type="range" id="peC" min="-50" max="50" value="0">
+<label style="display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--ink);font-size:15px"><input type="checkbox" id="peDoc" style="width:auto"> Mode document : noir et blanc, plus contrasté</label>
+</section>
+
 <div class="toast" id="toast"></div>
 
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.4';
+const VERSION='1.5';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -808,17 +830,18 @@ async function attBlob(a){const raw=a.blob||await fGet(a.id);if(!raw)throw new E
   if(!a.gz)return raw.type===a.type?raw:new Blob([raw],{type:a.type});
   return new Blob([await new Response(raw.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()],{type:a.type});}
 const attIcon=a=>/pdf/.test(a.type)?'📄':/^image\//.test(a.type)?'🖼':/sheet|excel|csv/.test(a.type)?'📊':/word|document/.test(a.type)?'📝':'📎';
-async function openAtt(a){
+async function openAtt(a,onEdit){
   let b;try{b=await attBlob(a);}catch(e){alert('Impossible d’ouvrir : '+e.message);return;}
   const url=URL.createObjectURL(b),prev=$('sheet')?.firstElementChild?.innerHTML;
   const o=document.createElement('div');o.className='overlay';o.style.zIndex=30;
   o.innerHTML=`<div class="sheet viewer"><h3 style="word-break:break-all">${esc(a.name)}</h3><p class="muted">${fmtSize(b.size)}${a.origSize&&a.origSize!==a.size?' · original '+fmtSize(a.origSize)+' · stocké '+fmtSize(a.size):''}</p>
     ${/^image\//.test(a.type)?`<img src="${url}" alt="">`:/pdf/.test(a.type)?`<iframe src="${url}"></iframe>`:`<p style="font-size:48px;text-align:center;margin:10px 0">${attIcon(a)}</p>`}
     <div class="btns"><button class="sec" id="vShare">Partager / Enregistrer</button><a id="vOpen" href="${url}" target="_blank" rel="noopener" style="flex:1;display:flex;text-decoration:none"><button class="sec" style="flex:1">Ouvrir</button></a></div>
-    <div class="btns"><button id="vClose">Fermer</button></div></div>`;
+    <div class="btns">${onEdit&&/^image\//.test(a.type)?'<button class="warn" id="vEdit">✏️ Retoucher</button>':''}<button id="vClose">Fermer</button></div></div>`;
   document.body.appendChild(o);
   const close=()=>{o.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   o.onclick=ev=>{if(ev.target===o)close();};o.querySelector('#vClose').onclick=close;
+  const ve=o.querySelector('#vEdit');if(ve)ve.onclick=()=>{close();onEdit(b);};
   o.querySelector('#vShare').onclick=async()=>{const f=new File([b],a.name,{type:a.type});
     if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});}catch(e){}}else{const l=document.createElement('a');l.href=url;l.download=a.name;l.click();}};
 }
@@ -828,12 +851,18 @@ function attEditor(e){
   const draw=()=>{box.innerHTML=list.map((a,i)=>`<div class="att" data-i="${i}">${/^image\//.test(a.type)?'<img alt="">':`<span class="ico">${attIcon(a)}</span><span class="nm">${esc(a.name)}</span>`}<button class="x" data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')||'<span class="muted">Aucune pièce jointe</span>';
     const tot=list.reduce((x,a)=>x+(a.size||0),0),orig=list.reduce((x,a)=>x+(a.origSize||a.size||0),0);
     info.textContent=list.length?`${list.length} fichier(s) · ${fmtSize(tot)}${orig>tot*1.05?' (au lieu de '+fmtSize(orig)+')':''}`:'';
-    box.querySelectorAll('.att').forEach(el=>{const a=list[el.dataset.i];el.onclick=ev=>{if(ev.target.dataset.rm!=null)return;openAtt(a);};
+    box.querySelectorAll('.att').forEach(el=>{const a=list[el.dataset.i];el.onclick=ev=>{if(ev.target.dataset.rm!=null)return;openAtt(a,blob=>retouch(a,blob));};
       const im=el.querySelector('img');if(im)attBlob(a).then(b=>{const u=URL.createObjectURL(b);im.onload=()=>URL.revokeObjectURL(u);im.src=u;}).catch(()=>{});});
     box.querySelectorAll('[data-rm]').forEach(bt=>bt.onclick=ev=>{ev.stopPropagation();const a=list[bt.dataset.rm];
       if(!confirm('Retirer « '+a.name+' » ?'))return;list.splice(bt.dataset.rm,1);if(!a.blob)removed.push(a.id);draw();});};
-  const add=async files=>{if(!files.length)return;info.textContent='Compression en cours…';
-    for(const f of files){if(f.size>25*1048576&&!confirm(`« ${f.name} » fait ${fmtSize(f.size)}. L’ajouter quand même ?`))continue;list.push(await prepFile(f));}draw();};
+  const retouch=async(a,blob)=>{const cv=await editPhoto(blob);if(!cv)return;const nb=await cvBlob(cv);const i=list.indexOf(a);if(i<0)return;
+    if(!a.blob)removed.push(a.id);list[i]={...a,id:uid(),type:'image/jpeg',size:nb.size,gz:false,blob:nb};draw();};
+  const add=async files=>{if(!files.length)return;
+    for(const f of files){
+      if(isImgFile(f)){const cv=await editPhoto(f);if(!cv)continue;info.textContent='Compression en cours…';const nb=await cvBlob(cv);
+        list.push({id:uid(),name:(f.name||'photo').replace(/\.[^.]+$/,'')+'.jpg',type:'image/jpeg',origSize:f.size,size:nb.size,gz:false,blob:nb});draw();continue;}
+      if(f.size>25*1048576&&!confirm(`« ${f.name} » fait ${fmtSize(f.size)}. L’ajouter quand même ?`))continue;
+      info.textContent='Compression en cours…';list.push(await prepFile(f));}draw();};
   $('dAddImg').onclick=()=>$('dImgF').click();$('dAddDoc').onclick=()=>$('dDocF').click();
   $('dImgF').onchange=async()=>{const f=[...$('dImgF').files];$('dImgF').value='';await add(f);};
   $('dDocF').onchange=async()=>{const f=[...$('dDocF').files];$('dDocF').value='';await add(f);};
@@ -843,6 +872,93 @@ function attEditor(e){
 }
 async function delAttsOf(e){for(const a of e.attachments||[])await fDel(a.id).catch(()=>{});}
 async function blobToB64(b){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(r.error);r.readAsDataURL(b);});}
+
+/* ================= Retouche photo (même outil que le portefeuille) ================= */
+const Q=s=>document.querySelector(s);
+/* --- retouche photo : recadrer, pivoter, redresser (4 coins), lisibilité --- */
+const PE={drag:null};
+const FMT={free:0};
+const PEH={rect:'Glisse les coins pour recadrer, ou l’intérieur du cadre pour le déplacer.',persp:'Place chaque cercle sur un coin du reçu : il sera remis bien droit, comme numérisé.'};
+function loadImg(src){return new Promise((res,rej)=>{const blob=src instanceof Blob,u=blob?URL.createObjectURL(src):src,im=new Image();im.onload=()=>{if(blob)URL.revokeObjectURL(u);res(im)};im.onerror=()=>{if(blob)URL.revokeObjectURL(u);rej(new Error('image'))};im.src=u})}
+function toCanvas(srcEl,w0,h0,max){const s=Math.min(1,max/Math.max(w0,h0)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w0*s));c.height=Math.max(1,Math.round(h0*s));c.getContext('2d').drawImage(srcEl,0,0,c.width,c.height);return c}
+const fullQ=()=>{const w=PE.base.width,h=PE.base.height;return[[0,0],[w,0],[w,h],[0,h]]};
+const rectQ=(x0,y0,x1,y1)=>{const a=Math.min(x0,x1),b=Math.min(y0,y1),c=Math.max(x0,x1),d=Math.max(y0,y1);return[[a,b],[c,b],[c,d],[a,d]]};
+const bbox=q=>{const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);return[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]};
+const dist=(p,r)=>Math.hypot(p[0]-r[0],p[1]-r[1]);
+function editPhoto(src){return new Promise(async res=>{let im;try{im=await loadImg(src)}catch(_){toast('Image illisible');return res(null)}
+ PE.orig=toCanvas(im,im.naturalWidth,im.naturalHeight,2400);PE.res=res;peReset();Q('#pe').classList.remove('hid');requestAnimationFrame(peLayout)})}
+function peReset(){const o=PE.orig;PE.base=toCanvas(o,o.width,o.height,2400);PE.mode='rect';PE.fmt='free';PE.q=fullQ();PE.b=0;PE.c=0;PE.doc=false;Q('#peB').value=0;Q('#peC').value=0;Q('#peDoc').checked=false;peSync()}
+function peSync(){Q('#peMode').querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('on',b.dataset.m===PE.mode));Q('#peFmt').querySelectorAll('[data-f]').forEach(b=>b.classList.toggle('on',b.dataset.f===PE.fmt));
+ Q('#peHint').textContent=PEH[PE.mode]+'';
+ Q('#peCv').style.filter=`grayscale(${PE.doc?1:0}) brightness(${1+PE.b/100}) contrast(${1+PE.c/100})`;peDraw()}
+function peLayout(){const st=Q('#peStage'),SW=st.clientWidth,SH=st.clientHeight,bw=PE.base.width,bh=PE.base.height;if(!SW||!SH)return;
+ const s=Math.min(SW/bw,SH/bh)*0.94,dw=bw*s,dh=bh*s,dpr=Math.min(devicePixelRatio||1,3),cv=Q('#peCv');
+ Object.assign(PE,{SW,SH,s,ox:(SW-dw)/2,oy:(SH-dh)/2});
+ Object.assign(cv.style,{left:PE.ox+'px',top:PE.oy+'px',width:dw+'px',height:dh+'px'});cv.width=Math.round(dw*dpr);cv.height=Math.round(dh*dpr);
+ const c=cv.getContext('2d');c.imageSmoothingQuality='high';c.drawImage(PE.base,0,0,cv.width,cv.height);
+ Q('#peSvg').setAttribute('viewBox',`0 0 ${SW} ${SH}`);peDraw()}
+function peDraw(){if(!PE.SW||!PE.base)return;const P=PE.q.map(([x,y])=>[PE.ox+x*PE.s,PE.oy+y*PE.s]),pts=P.map(p=>p.join(',')).join(' ');
+ Q('#peSvg').innerHTML=`<path d="M0 0H${PE.SW}V${PE.SH}H0Z M${P.map(p=>p.join(' ')).join(' L')}Z" fill="rgba(0,0,0,.55)" fill-rule="evenodd"/>`
+  +`<polygon points="${pts}" fill="transparent" stroke="#fff" stroke-width="2" ${PE.mode==='rect'?'data-mv="1" style="cursor:move"':''}/>`
+  +P.map((p,i)=>`<g data-i="${i}" style="cursor:pointer"><circle cx="${p[0]}" cy="${p[1]}" r="24" fill="transparent"/><circle cx="${p[0]}" cy="${p[1]}" r="11" fill="rgba(47,184,175,.4)" stroke="#fff" stroke-width="2.5"/></g>`).join('')}
+function peToImg(e){const r=Q('#peSvg').getBoundingClientRect();return[Math.max(0,Math.min(PE.base.width,(e.clientX-r.left-PE.ox)/PE.s)),Math.max(0,Math.min(PE.base.height,(e.clientY-r.top-PE.oy)/PE.s))]}
+function peRatio(land){const R=FMT[PE.fmt];return R?(land?R:1/R):0}
+function peFitFmt(box){const R=FMT[PE.fmt];if(!R)return;const[x0,y0,x1,y1]=box||[0,0,PE.base.width,PE.base.height],bw=x1-x0,bh=y1-y0,land=box?bw>=bh:true,r=land?R:1/R;let w,h;if(bw/bh>r){h=bh*(box?1:.9);w=h*r}else{w=bw*(box?1:.9);h=w/r}const cx=(x0+x1)/2,cy=(y0+y1)/2;PE.q=rectQ(cx-w/2,cy-h/2,cx+w/2,cy+h/2)}
+Q('#peSvg').addEventListener('pointerdown',e=>{const g=e.target.closest('[data-i]'),p=peToImg(e);
+ if(g){const i=+g.dataset.i,[x0,y0,x1,y1]=bbox(PE.q);PE.drag={t:'c',i,o:PE.q[(i+2)%4].slice(),land:(x1-x0)>=(y1-y0)};peLoupe(PE.q[i])}
+ else if(PE.mode==='rect'&&e.target.closest('[data-mv]'))PE.drag={t:'m',p,q:PE.q.map(a=>a.slice())};else return;
+ Q('#peSvg').setPointerCapture(e.pointerId);e.preventDefault()});
+Q('#peSvg').addEventListener('pointermove',e=>{const d=PE.drag;if(!d)return;const p=peToImg(e),W=PE.base.width,H=PE.base.height;
+ if(d.t==='c'&&PE.mode==='persp'){PE.q[d.i]=p;peLoupe(p)}
+ else if(d.t==='c'){const o=d.o,R=peRatio(d.land);let w=Math.abs(p[0]-o[0]),h=Math.abs(p[1]-o[1]);if(R){if(w/Math.max(h,1)>R)w=h*R;else h=w/R}
+  w=Math.max(w,24);h=Math.max(h,R?24/R:24);const sx=Math.sign(p[0]-o[0])||1,sy=Math.sign(p[1]-o[1])||1,k=Math.min(1,(sx>0?W-o[0]:o[0])/w,(sy>0?H-o[1]:o[1])/h);
+  w*=k;h*=k;PE.q=rectQ(o[0],o[1],o[0]+sx*w,o[1]+sy*h);peLoupe([o[0]+sx*w,o[1]+sy*h])}
+ else{const[x0,y0,x1,y1]=bbox(d.q),dx=Math.max(-x0,Math.min(W-x1,p[0]-d.p[0])),dy=Math.max(-y0,Math.min(H-y1,p[1]-d.p[1]));PE.q=d.q.map(([x,y])=>[x+dx,y+dy])}
+ peDraw()});
+['pointerup','pointercancel'].forEach(t=>Q('#peSvg').addEventListener(t,()=>{PE.drag=null;peLoupe(null)}));
+/* Loupe : grossit 3x la zone sous le doigt, placée au-dessus (ou en dessous près du haut) */
+function peLoupe(p){const c=Q('#peLoupe');if(!p||!PE.base){c.classList.add('hid');return}
+ const L=120,z=3,dpr=Math.min(devicePixelRatio||1,3),W=PE.base.width,H=PE.base.height,dx=PE.ox+p[0]*PE.s,dy=PE.oy+p[1]*PE.s;
+ let top=dy-L-40;if(top<4)top=dy+40;const left=Math.max(4,Math.min(PE.SW-L-4,dx-L/2));
+ c.style.left=left+'px';c.style.top=top+'px';c.style.filter=Q('#peCv').style.filter;c.classList.remove('hid');
+ if(c.width!==Math.round(L*dpr)){c.width=c.height=Math.round(L*dpr)}const x=c.getContext('2d'),side=L/(PE.s*z),k=c.width/side;
+ x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);
+ const sx0=Math.max(0,p[0]-side/2),sy0=Math.max(0,p[1]-side/2),sx1=Math.min(W,p[0]+side/2),sy1=Math.min(H,p[1]+side/2);
+ if(sx1>sx0&&sy1>sy0)x.drawImage(PE.base,sx0,sy0,sx1-sx0,sy1-sy0,(sx0-(p[0]-side/2))*k,(sy0-(p[1]-side/2))*k,(sx1-sx0)*k,(sy1-sy0)*k);
+ const m=c.width/2;x.strokeStyle='#2fb8af';x.lineWidth=2*dpr;x.beginPath();x.moveTo(m,m-18*dpr);x.lineTo(m,m+18*dpr);x.moveTo(m-18*dpr,m);x.lineTo(m+18*dpr,m);x.stroke();
+ x.strokeStyle='#fff';x.lineWidth=1*dpr;x.beginPath();x.arc(m,m,5*dpr,0,Math.PI*2);x.stroke()}
+Q('#peMode').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b||b.dataset.m===PE.mode)return;PE.mode=b.dataset.m;
+ if(PE.mode==='persp'){const[x0,y0,x1,y1]=bbox(PE.q),W=PE.base.width,H=PE.base.height;if(x0<1&&y0<1&&x1>W-1&&y1>H-1){const ix=W*.1,iy=H*.1;PE.q=rectQ(ix,iy,W-ix,H-iy)}}
+ else{PE.q=rectQ(...bbox(PE.q));if(PE.fmt!=='free')peFitFmt(bbox(PE.q))}
+ peSync()});
+Q('#peFmt').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;PE.fmt=b.dataset.f;if(PE.mode==='rect'){if(PE.fmt==='free')PE.q=fullQ();else peFitFmt()}peSync()});
+Q('#peRot').addEventListener('click',()=>{const b=PE.base,c=document.createElement('canvas'),H=b.height;c.width=b.height;c.height=b.width;const x=c.getContext('2d');x.translate(c.width,0);x.rotate(Math.PI/2);x.drawImage(b,0,0);
+ const T=([px,py])=>[H-py,px];PE.q=[T(PE.q[3]),T(PE.q[0]),T(PE.q[1]),T(PE.q[2])];PE.base=c;peLayout()});
+Q('#peReset').addEventListener('click',()=>{peReset();peLayout()});
+Q('#peB').addEventListener('input',e=>{PE.b=+e.target.value;peSync()});
+Q('#peC').addEventListener('input',e=>{PE.c=+e.target.value;peSync()});
+Q('#peDoc').addEventListener('change',e=>{PE.doc=e.target.checked;PE.b=PE.doc?10:0;PE.c=PE.doc?40:0;Q('#peB').value=PE.b;Q('#peC').value=PE.c;peSync()});
+function peDone(v){Q('#pe').classList.add('hid');peLoupe(null);const r=PE.res;PE.res=null;PE.orig=PE.base=null;Q('#peSvg').innerHTML='';const cv=Q('#peCv');cv.width=cv.height=1;if(r)r(v)}
+Q('#peX').addEventListener('click',()=>peDone(null));
+Q('#peOk').addEventListener('click',()=>{Q('#peBusy').classList.remove('hid');setTimeout(()=>{let out=null;try{out=peRender()}catch(_){toast('Traitement impossible')}Q('#peBusy').classList.add('hid');peDone(out)},30)});
+new ResizeObserver(()=>{if(!Q('#pe').classList.contains('hid')&&PE.base)peLayout()}).observe(Q('#peStage'));
+/* Homographie : carré unité -> quadrilatère (coins HG, HD, BD, BG) */
+function homog(q){const[[x0,y0],[x1,y1],[x2,y2],[x3,y3]]=q,dx1=x1-x2,dx2=x3-x2,dx3=x0-x1+x2-x3,dy1=y1-y2,dy2=y3-y2,dy3=y0-y1+y2-y3;let g=0,h=0;
+ if(Math.abs(dx3)>1e-9||Math.abs(dy3)>1e-9){const det=dx1*dy2-dx2*dy1;if(Math.abs(det)<1e-12)throw new Error('quad');g=(dx3*dy2-dx2*dy3)/det;h=(dx1*dy3-dx3*dy1)/det}
+ return[x1-x0+g*x1,x3-x0+h*x3,x0,y1-y0+g*y1,y3-y0+h*y3,y0,g,h]}
+function peRender(){const q=PE.q,W0=Math.max(dist(q[0],q[1]),dist(q[3],q[2])),H0=Math.max(dist(q[0],q[3]),dist(q[1],q[2]));let W=W0,H=H0;const R=FMT[PE.fmt];
+ if(R){if(W0>=H0)H=W/R;else W=H/R}const k=Math.min(1,1600/Math.max(W,H));W=Math.max(1,Math.round(W*k));H=Math.max(1,Math.round(H*k));
+ const sw=PE.base.width,sh=PE.base.height,S=PE.base.getContext('2d').getImageData(0,0,sw,sh).data,out=document.createElement('canvas');out.width=W;out.height=H;
+ const ox=out.getContext('2d'),od=ox.createImageData(W,H),O=od.data,[A,B,C,D,E,F,G,Hh]=homog(q),gs=PE.doc,br=1+PE.b/100,ct=1+PE.c/100,lut=new Uint8ClampedArray(256);
+ for(let v=0;v<256;v++)lut[v]=Math.round((v*br-127.5)*ct+127.5);
+ let i=0;for(let y=0;y<H;y++){const v=(y+.5)/H;for(let x=0;x<W;x++,i+=4){const u=(x+.5)/W,den=G*u+Hh*v+1;let X=(A*u+B*v+C)/den-.5,Y=(D*u+E*v+F)/den-.5;
+  X=X<0?0:X>sw-1?sw-1:X;Y=Y<0?0:Y>sh-1?sh-1:Y;const x0=X|0,y0=Y|0,x1=x0<sw-1?x0+1:x0,y1=y0<sh-1?y0+1:y0,fx=X-x0,fy=Y-y0,
+  p00=(y0*sw+x0)*4,p10=(y0*sw+x1)*4,p01=(y1*sw+x0)*4,p11=(y1*sw+x1)*4,w00=(1-fx)*(1-fy),w10=fx*(1-fy),w01=(1-fx)*fy,w11=fx*fy;
+  let r=S[p00]*w00+S[p10]*w10+S[p01]*w01+S[p11]*w11,g=S[p00+1]*w00+S[p10+1]*w10+S[p01+1]*w01+S[p11+1]*w11,b=S[p00+2]*w00+S[p10+2]*w10+S[p01+2]*w01+S[p11+2]*w11;
+  if(gs){r=g=b=.2126*r+.7152*g+.0722*b}O[i]=lut[r+.5|0];O[i+1]=lut[g+.5|0];O[i+2]=lut[b+.5|0];O[i+3]=255}}
+ ox.putImageData(od,0,0);return out}
+const isImgFile=f=>/^image\/(jpeg|png|webp|heic|heif|bmp)$/i.test(f.type)||(!f.type&&/\.(jpe?g|png|heic)$/i.test(f.name||''));
+const cvBlob=c=>new Promise(r=>c.toBlob(r,'image/jpeg',0.75));
 
 /* ================= Feuille (dialogue) ================= */
 function openSheet(html){closeSheet();const o=document.createElement('div');o.className='overlay';o.id='sheet';
