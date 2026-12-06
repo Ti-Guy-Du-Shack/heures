@@ -100,7 +100,7 @@ nav button.on{color:var(--brand2);font-weight:600}
 .bar i{display:block;height:100%;background:var(--brand2)}.bar.over i{background:var(--warn)}
 .pcard .btns{margin-top:10px}.pcard .btns button{padding:10px 8px}
 .totals>div{flex:1 1 28%;background:var(--bg);border-radius:10px;padding:10px 4px}
-.totals b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.totals b{display:block;font-size:20px;font-variant-numeric:tabular-nums;word-break:break-word}
 .totals span{font-size:12px;color:var(--muted)}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:left}
@@ -230,6 +230,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <div class="btns">
         <button class="sec" id="rCsv">Exporter CSV (Excel)</button>
       </div>
+      <div class="btns">
+        <button class="ok" id="rXlsx">📊 Invoiceable hours (Excel)</button>
+      </div>
     </div>
   </section>
 
@@ -302,7 +305,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.5';
+const VERSION='1.6';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -322,7 +325,7 @@ const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const hm=d=>pad(d.getHours())+':'+pad(d.getMinutes());
 const today=()=>ymd(new Date());
 const fmtH=h=>(Math.round(h*100)/100).toLocaleString('fr-CA',{minimumFractionDigits:2,maximumFractionDigits:2});
-const fmt$=v=>v.toLocaleString('fr-CA',{style:'currency',currency:'CAD'});
+const fmt$=(v,cur='CAD')=>(Number(v)||0).toLocaleString('fr-CA',{style:'currency',currency:cur||'CAD'});
 const fmtClock=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/3600)+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60);};
 const dayLabel=d=>new Date(d+'T12:00').toLocaleDateString('fr-CA',{weekday:'long',day:'numeric',month:'long'});
 function toMin(t){if(!t)return null;const[a,b]=t.split(':').map(Number);return a*60+b;}
@@ -337,6 +340,12 @@ function entryHours(e){
 const client=id=>S.clients.find(c=>c.id===id);
 const project=id=>S.projects.find(p=>p.id===id);
 function projRate(p){if(!p)return 0;if(p.rate!==''&&p.rate!=null)return Number(p.rate)||0;const c=client(p.clientId);return c?Number(c.rate)||0:0;}
+function projCur(p){return (p&&p.currency)||client(p?.clientId)?.currency||'CAD';}
+const curOf=e=>projCur(project(e.projectId));
+function sumCur(es,f){f=f||amount;const m={};es.forEach(e=>{const v=f(e);if(v){const c=curOf(e);m[c]=(m[c]||0)+v;}});return m;}
+function fmtCur(m){const k=Object.keys(m).sort();return k.length?k.map(c=>fmt$(m[c],c)).join(' + '):fmt$(0);}
+const expOnly=e=>isExp(e)?amount(e):0,feeOnly=e=>isExp(e)?0:amount(e);
+const CUR_OPTS=(sel,blankLabel)=>(blankLabel?`<option value="" ${!sel?'selected':''}>${blankLabel}</option>`:'')+['CAD','USD'].map(c=>`<option value="${c}" ${c===sel?'selected':''}>${c==='CAD'?'CAD — dollar canadien':'USD — dollar américain'}</option>`).join('');
 function projKm(p){if(p&&p.kmRate!==''&&p.kmRate!=null)return Number(p.kmRate)||0;return Number(S.settings.kmRate)||0;}
 function rateOf(e){if(e.rate!==''&&e.rate!=null)return Number(e.rate)||0;return projRate(project(e.projectId));}
 const amount=e=>isExp(e)?(Number(e.amount)||0):entryHours(e)*rateOf(e);
@@ -450,8 +459,8 @@ function rHome(){
   const mo=today().slice(0,7);
   const tdH=S.entries.filter(e=>e.date===today()).reduce((x,e)=>x+entryHours(e),0);
   const moH=S.entries.filter(e=>e.date.startsWith(mo)).reduce((x,e)=>x+entryHours(e),0);
-  const nf=S.entries.filter(e=>!e.invoiceNo).reduce((x,e)=>x+amount(e),0);
-  $('hSum').innerHTML=`<div><b>${fmtH(tdH)}</b><span>h aujourd’hui</span></div><div><b>${fmtH(moH)}</b><span>h ce mois</span></div><div><b>${fmt$(nf)}</b><span>non facturé</span></div>`;
+  const nf=sumCur(S.entries.filter(e=>!e.invoiceNo));
+  $('hSum').innerHTML=`<div><b>${fmtH(tdH)}</b><span>h aujourd’hui</span></div><div><b>${fmtH(moH)}</b><span>h ce mois</span></div><div><b>${fmtCur(nf)}</b><span>non facturé</span></div>`;
   if(!act.length){$('hList').innerHTML=`<div class="card"><p>Aucun projet en cours.</p><div class="btns"><button id="hNew">+ Créer un projet</button></div></div>`;
     $('hNew').onclick=()=>{document.querySelector('#nav [data-v=projects]').click();S.clients.length?editProject(null):editClient(null);};return;}
   const order=recentProjects(true).map(p=>p.id);
@@ -462,11 +471,11 @@ function rHome(){
     const bud=Number(p.budgetH)||0,pct=bud?tot/bud*100:0,km=projKm(p);
     return `<div class="card pcard ${t?(t.pausedAt?'paused':'running'):''}">
     <div class="ph" data-edit="${p.id}"><div class="main" style="flex:1;min-width:0"><div class="pnum">${esc(p.number||'Sans numéro')}</div><div class="t">${esc(p.name)}</div>
-      <div class="s">${esc(client(p.clientId)?.name||'')} · ${fmt$(projRate(p))}/h${km?' · '+fmt$(km)+'/km':''}</div></div>
+      <div class="s">${esc(client(p.clientId)?.name||'')} · ${fmt$(projRate(p),projCur(p))}/h${km?' · '+fmt$(km,projCur(p))+'/km':''}</div></div>
       <div class="r">${t?`<div class="clk" data-clock="${p.id}">${fmtClock(timerElapsed(t))}</div><div class="s">${t.pausedAt?'En pause':'En cours depuis '+hm(new Date(t.startTs))}</div>`
         :`<b>${fmtH(mh)} h</b><div class="s">ce mois</div>`}</div></div>
     ${bud?`<div class="bar ${pct>100?'over':''}"><i style="width:${Math.min(100,pct)}%"></i></div><div class="s muted">Budget : ${fmtH(tot)} / ${fmtH(bud)} h (${Math.round(pct)} %)</div>`:''}
-    <div class="s muted" style="margin-top:4px">Non facturé : ${fmt$(nfA)}${nfH?' ('+fmtH(nfH)+' h)':''}</div>
+    <div class="s muted" style="margin-top:4px">Non facturé : ${fmt$(nfA,projCur(p))}${nfH?' ('+fmtH(nfH)+' h)':''}</div>
     ${timerButtons(p.id,false)}</div>`;}).join('');
   bindActs($('hList'));
   $('hList').querySelectorAll('[data-edit]').forEach(el=>el.onclick=()=>editProject(project(el.dataset.edit)));
@@ -488,7 +497,7 @@ function rChrono(){
   $('tClock').dataset.clock=pid;$('tClock').textContent=fmtClock(timerElapsed(t));
   const es=S.entries.filter(e=>e.date===today()).sort((a,b)=>(a.start||'').localeCompare(b.start||''));
   const h=es.reduce((s,e)=>s+entryHours(e),0),m=es.reduce((s,e)=>s+amount(e),0);
-  $('todayTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmt$(m)}</b><span>valeur</span></div>`;
+  $('todayTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmtCur(sumCur(es))}</b><span>valeur</span></div>`;
   $('todayList').innerHTML=es.length?es.map(itemHTML).join(''):'<p class="muted">Aucune entrée aujourd’hui.</p>';
   bindItems($('todayList'));
 }
@@ -516,16 +525,16 @@ $('tExp').onclick=()=>newExpense($('tProject').value||S.lastProject);
 $('tDesc').oninput=()=>{const t=timerOf($('tProject').value);if(t){t.desc=$('tDesc').value;save();}};
 
 /* ================= Entrées ================= */
-function expLine(e){const n=(e.attachments||[]).length;return (n?'📎'+n+' · ':'')+(EXP_TYPES[e.type]||'🧾 Dépense')+(e.type==='km'&&e.qty?` · ${fmtH(Number(e.qty)).replace(/,00$/,'')} km × ${fmt$(Number(e.unit)||0)}`:'');}
+function expLine(e){const n=(e.attachments||[]).length;return (n?'📎'+n+' · ':'')+(EXP_TYPES[e.type]||'🧾 Dépense')+(e.type==='km'&&e.qty?` · ${fmtH(Number(e.qty)).replace(/,00$/,'')} km × ${fmt$(Number(e.unit)||0,curOf(e))}`:'');}
 function itemHTML(e){
   const p=project(e.projectId);
   if(isExp(e))return `<div class="item" data-id="${e.id}"><div class="main"><div class="t">${esc(projLabel(p))}</div>
   <div class="s">${esc(expLine(e))}</div><div class="s">${esc(e.desc||'')}${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
-  <div class="r"><b>${fmt$(amount(e))}</b><div class="s"><span class="pill exp">dépense</span></div></div></div>`;
+  <div class="r"><b>${fmt$(amount(e),curOf(e))}</b><div class="s"><span class="pill exp">dépense</span></div></div></div>`;
   const time=e.start&&e.end?`${e.start}–${e.end}${Number(e.pauseMin)?' (pause '+e.pauseMin+' min)':''}`:'';
   return `<div class="item" data-id="${e.id}"><div class="main"><div class="t">${esc(projLabel(p))}</div>
   <div class="s">${esc(e.desc||'—')}</div><div class="s">${time}${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
-  <div class="r"><b>${fmtH(entryHours(e))} h</b><div class="s">${fmt$(amount(e))}</div></div></div>`;
+  <div class="r"><b>${fmtH(entryHours(e))} h</b><div class="s">${fmt$(amount(e),curOf(e))}</div></div></div>`;
 }
 function bindItems(root){root.querySelectorAll('.item[data-id]').forEach(el=>el.onclick=ev=>{
   if(ev.target.matches('input'))return;const e=S.entries.find(x=>x.id===el.dataset.id);if(e)(isExp(e)?editExpense(e,false):editEntry(e,false));});}
@@ -535,7 +544,7 @@ function rEntries(){
   const mo=$('eMonth').value,pid=$('eProject').value;
   const es=S.entries.filter(e=>e.date.startsWith(mo)&&(!pid||e.projectId===pid)).sort((a,b)=>(b.date+(b.start||'')).localeCompare(a.date+(a.start||'')));
   const h=es.reduce((s,e)=>s+entryHours(e),0),m=es.reduce((s,e)=>s+amount(e),0),x=expTotal(es);
-  $('eTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmt$(x)}</b><span>dépenses</span></div><div><b>${fmt$(m)}</b><span>total</span></div>`;
+  $('eTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmtCur(sumCur(es,expOnly))}</b><span>dépenses</span></div><div><b>${fmtCur(sumCur(es))}</b><span>total</span></div>`;
   let html='',cur='';
   es.forEach(e=>{if(e.date!==cur){cur=e.date;const dh=es.filter(x=>x.date===cur).reduce((s,x)=>s+entryHours(x),0);
     html+=`<div class="daygroup"><span>${dayLabel(cur)}</span><span>${fmtH(dh)} h</span></div>`;}html+=itemHTML(e);});
@@ -628,7 +637,7 @@ function editEntry(e,isNew){
 /* ================= Clients & projets ================= */
 function rProjects(){
   const cs=[...S.clients].sort((a,b)=>a.name.localeCompare(b.name,'fr'));
-  $('cList').innerHTML=cs.map(c=>`<div class="item" data-c="${c.id}"><div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.contact||'')}</div></div><div class="r">${c.rate?fmt$(Number(c.rate))+'/h':''}</div></div>`).join('')||'<p class="muted">Aucun client.</p>';
+  $('cList').innerHTML=cs.map(c=>`<div class="item" data-c="${c.id}"><div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.contact||'')}</div></div><div class="r">${c.rate?fmt$(Number(c.rate),c.currency)+'/h':''}${c.currency==='USD'?' <span class="pill">USD</span>':''}</div></div>`).join('')||'<p class="muted">Aucun client.</p>';
   $('cList').querySelectorAll('[data-c]').forEach(el=>el.onclick=()=>editClient(client(el.dataset.c)));
   const show=$('pShowClosed').checked;
   const ps=S.projects.filter(p=>show||!p.closed).sort((a,b)=>projLabel(a).localeCompare(projLabel(b),'fr'));
@@ -636,7 +645,7 @@ function rProjects(){
     const r=p.rate!==''&&p.rate!=null?Number(p.rate):Number(client(p.clientId)?.rate||0);
     return `<div class="item" data-p="${p.id}"><div class="main"><div class="t">${esc(p.name)}${p.closed?'<span class="pill">fermé</span>':''}</div>
     <div class="s">${esc(client(p.clientId)?.name||'Sans client')}${p.number?' · N° '+esc(p.number):''}${p.po?' · BC '+esc(p.po):''}</div></div>
-    <div class="r">${fmtH(h)} h<div class="s">${r?fmt$(r)+'/h':''}</div></div></div>`;}).join('')||'<p class="muted">Aucun projet.</p>';
+    <div class="r">${fmtH(h)} h<div class="s">${r?fmt$(r,projCur(p))+'/h':''}</div></div></div>`;}).join('')||'<p class="muted">Aucun projet.</p>';
   $('pList').querySelectorAll('[data-p]').forEach(el=>el.onclick=()=>editProject(project(el.dataset.p)));
 }
 $('pShowClosed').onchange=rProjects;
@@ -646,7 +655,8 @@ function editClient(c){
   const n=!c;c=c||{id:uid(),name:'',contact:'',email:'',phone:'',address:'',rate:'',notes:''};
   openSheet(`<h3>${n?'Nouveau client':'Client'}</h3>
   <label>Nom du client</label><input id="cN" value="${esc(c.name)}">
-  <label>Taux horaire par défaut ($/h)</label><input type="number" inputmode="decimal" step="0.01" id="cR" value="${esc(c.rate)}">
+  <div class="row"><div><label>Taux horaire par défaut</label><input type="number" inputmode="decimal" step="0.01" id="cR" value="${esc(c.rate)}"></div>
+  <div><label>Devise de facturation</label><select id="cCur">${CUR_OPTS(c.currency||'CAD')}</select></div></div>
   <label>Personne-ressource</label><input id="cC" value="${esc(c.contact)}">
   <div class="row"><div><label>Courriel</label><input type="email" id="cE" value="${esc(c.email)}"></div><div><label>Téléphone</label><input type="tel" id="cT" value="${esc(c.phone)}"></div></div>
   <label>Adresse</label><textarea id="cA">${esc(c.address)}</textarea>
@@ -656,7 +666,7 @@ function editClient(c){
   if(!n)$('cDel').onclick=()=>{if(S.projects.some(p=>p.clientId===c.id)){alert('Ce client a des projets. Supprime ou déplace ses projets d’abord.');return;}
     if(confirm('Supprimer ce client ?')){S.clients=S.clients.filter(x=>x.id!==c.id);save();closeSheet();render();}};
   $('cS').onclick=()=>{const name=$('cN').value.trim();if(!name){toast('Nom requis');return;}
-    Object.assign(c,{name,rate:$('cR').value,contact:$('cC').value.trim(),email:$('cE').value.trim(),phone:$('cT').value.trim(),address:$('cA').value.trim(),notes:$('cNo').value.trim()});
+    Object.assign(c,{name,rate:$('cR').value,currency:$('cCur').value,contact:$('cC').value.trim(),email:$('cE').value.trim(),phone:$('cT').value.trim(),address:$('cA').value.trim(),notes:$('cNo').value.trim()});
     if(n)S.clients.push(c);save();closeSheet();render();};
 }
 function editProject(p){
@@ -668,19 +678,20 @@ function editProject(p){
   <div class="row"><div><label>N° de projet</label><input id="pNu" value="${esc(p.number)}"></div><div><label>Bon de commande (BC)</label><input id="pPo" value="${esc(p.po)}"></div></div>
   <div class="row"><div><label>Taux horaire ($/h)</label><input type="number" inputmode="decimal" step="0.01" id="pR" value="${esc(p.rate)}" placeholder="Taux du client"></div>
   <div><label>Taux km ($/km)</label><input type="number" inputmode="decimal" step="0.01" id="pK" value="${esc(p.kmRate??'')}" placeholder="Défaut Réglages"></div></div>
-  <label>Budget (heures)</label><input type="number" inputmode="decimal" step="0.5" id="pB" value="${esc(p.budgetH)}">
+  <div class="row"><div><label>Devise de facturation</label><select id="pCur">${CUR_OPTS(p.currency||'',`Celle du client (${client(p.clientId)?.currency||'CAD'})`)}</select></div>
+  <div><label>Budget (heures)</label><input type="number" inputmode="decimal" step="0.5" id="pB" value="${esc(p.budgetH)}"></div></div>
   <div class="muted">Changer un taux ici ne modifie pas les entrées déjà faites, seulement les nouvelles.</div>
   ${!n&&p.budgetH?`<div class="muted">Utilisé : ${fmtH(used)} h sur ${fmtH(Number(p.budgetH))} h (${Math.round(used/Number(p.budgetH)*100)} %)</div>`:''}
   <label>Description / informations</label><textarea id="pD">${esc(p.desc)}</textarea>
   <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="pCl" style="width:auto" ${p.closed?'checked':''}> Projet fermé (caché de l’écran En cours)</label>
   <div class="btns">${n?'':'<button class="danger" id="pDel">Supprimer</button>'}<button class="sec" id="pX">Annuler</button><button id="pS">Enregistrer</button></div>`);
   $('pX').onclick=closeSheet;
-  if(n)$('pC').onchange=()=>{$('pR').value=client($('pC').value)?.rate||'';};
+  $('pC').onchange=()=>{if(n)$('pR').value=client($('pC').value)?.rate||'';$('pCur').options[0].textContent=`Celle du client (${client($('pC').value)?.currency||'CAD'})`;};
   if(!n)$('pDel').onclick=()=>{const cnt=S.entries.filter(e=>e.projectId===p.id).length;
     if(cnt){alert(`Ce projet a ${cnt} entrée(s). Ferme-le plutôt que de le supprimer.`);return;}
     if(confirm('Supprimer ce projet ?')){S.projects=S.projects.filter(x=>x.id!==p.id);save();closeSheet();render();}};
   $('pS').onclick=()=>{const name=$('pN').value.trim();if(!name){toast('Nom requis');return;}
-    Object.assign(p,{clientId:$('pC').value,name,number:$('pNu').value.trim(),po:$('pPo').value.trim(),rate:$('pR').value,kmRate:$('pK').value,budgetH:$('pB').value,desc:$('pD').value.trim(),closed:$('pCl').checked});
+    Object.assign(p,{clientId:$('pC').value,name,number:$('pNu').value.trim(),po:$('pPo').value.trim(),rate:$('pR').value,kmRate:$('pK').value,currency:$('pCur').value,budgetH:$('pB').value,desc:$('pD').value.trim(),closed:$('pCl').checked});
     if(n)S.projects.push(p);save();closeSheet();render();};
 }
 
@@ -698,14 +709,14 @@ function rReports(){
   const pv=$('rProject').value;$('rProject').innerHTML=projectOptions(pv,{all:true,includeClosed:true,clientId:$('rClient').value||null});
   const es=rFiltered();rSel=new Set([...rSel].filter(id=>es.some(e=>e.id===id)));
   const h=es.reduce((s,e)=>s+entryHours(e),0),m=es.reduce((s,e)=>s+amount(e),0),x=expTotal(es);
-  $('rTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmt$(m-x)}</b><span>honoraires</span></div><div><b>${fmt$(x)}</b><span>dépenses</span></div><div style="flex-basis:100%"><b>${fmt$(m)}</b><span>total avant taxes</span></div>`;
+  $('rTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmtCur(sumCur(es,feeOnly))}</b><span>honoraires</span></div><div><b>${fmtCur(sumCur(es,expOnly))}</b><span>dépenses</span></div><div style="flex-basis:100%"><b>${fmtCur(sumCur(es))}</b><span>total avant taxes</span></div>`;
   const by={};es.forEach(e=>{const k=e.projectId;by[k]=by[k]||{h:0,m:0,x:0};by[k].h+=entryHours(e);by[k].m+=amount(e);if(isExp(e))by[k].x+=amount(e);});
   const rows=Object.entries(by).sort((a,b)=>projLabel(project(a[0])).localeCompare(projLabel(project(b[0])),'fr'));
-  $('rByProject').innerHTML=rows.length?'<tr><th>Projet</th><th class="n">Heures</th><th class="n">Dépenses</th><th class="n">Total</th></tr>'+rows.map(([k,v])=>`<tr><td>${esc(projLabel(project(k)))}</td><td class="n">${fmtH(v.h)}</td><td class="n">${fmt$(v.x)}</td><td class="n">${fmt$(v.m)}</td></tr>`).join(''):'<tr><td class="muted">Rien pour ces filtres.</td></tr>';
+  $('rByProject').innerHTML=rows.length?'<tr><th>Projet</th><th class="n">Heures</th><th class="n">Dépenses</th><th class="n">Total</th></tr>'+rows.map(([k,v])=>`<tr><td>${esc(projLabel(project(k)))}</td><td class="n">${fmtH(v.h)}</td><td class="n">${fmt$(v.x,projCur(project(k)))}</td><td class="n">${fmt$(v.m,projCur(project(k)))}</td></tr>`).join(''):'<tr><td class="muted">Rien pour ces filtres.</td></tr>';
   $('rList').innerHTML=es.map(e=>`<div class="item" data-id="${e.id}"><input type="checkbox" class="chk" data-s="${e.id}" ${rSel.has(e.id)?'checked':''}>
     <div class="main"><div class="t">${e.date} · ${esc(project(e.projectId)?.name||'')}</div><div class="s">${isExp(e)?esc(expLine(e))+(e.desc?' · ':''):''}${esc(e.desc||(isExp(e)?'':'—'))}</div>
     <div class="s">${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
-    <div class="r"><b>${isExp(e)?fmt$(amount(e)):fmtH(entryHours(e))+' h'}</b><div class="s">${isExp(e)?'<span class="pill exp">dépense</span>':fmt$(amount(e))}</div></div></div>`).join('')||'<p class="muted">Aucune entrée.</p>';
+    <div class="r"><b>${isExp(e)?fmt$(amount(e),curOf(e)):fmtH(entryHours(e))+' h'}</b><div class="s">${isExp(e)?'<span class="pill exp">dépense</span>':fmt$(amount(e),curOf(e))}</div></div></div>`).join('')||'<p class="muted">Aucune entrée.</p>';
   $('rList').querySelectorAll('[data-s]').forEach(cb=>cb.onchange=()=>{cb.checked?rSel.add(cb.dataset.s):rSel.delete(cb.dataset.s);updAssign();});
   bindItems($('rList'));updAssign();
 }
@@ -718,7 +729,7 @@ $('rSelAll').onclick=()=>{const es=rFiltered();if(rSel.size===es.length)rSel.cle
 function bumpInv(s){const m=s.match(/^(.*?)(\d+)(\D*)$/);if(!m)return s;const n=String(Number(m[2])+1).padStart(m[2].length,'0');return m[1]+n+m[3];}
 $('rAssign').onclick=()=>{
   const sel=S.entries.filter(e=>rSel.has(e.id));const h=sel.reduce((s,e)=>s+entryHours(e),0),m=sel.reduce((s,e)=>s+amount(e),0);
-  openSheet(`<h3>Numéro de facture</h3><p class="muted">${sel.length} entrée(s) · ${fmtH(h)} h · ${fmt$(expTotal(sel))} de dépenses · ${fmt$(m)} au total avant taxes</p>
+  openSheet(`<h3>Numéro de facture</h3><p class="muted">${sel.length} entrée(s) · ${fmtH(h)} h · ${fmtCur(sumCur(sel,expOnly))} de dépenses · ${fmtCur(sumCur(sel))} au total avant taxes</p>
   <label>N° de facture</label><input id="aI" value="${esc(S.settings.nextInv)}">
   <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="aBump" style="width:auto" checked> Augmenter le prochain numéro suggéré</label>
   <div class="btns"><button class="sec" id="aClear">Retirer le n°</button><button class="sec" id="aX">Annuler</button><button class="ok" id="aOk">Appliquer</button></div>`);
@@ -732,12 +743,99 @@ $('rCsv').onclick=()=>{
   const es=rFiltered();if(!es.length){toast('Rien à exporter');return;}
   const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';const num=v=>(Math.round(v*100)/100).toFixed(2).replace('.',',');
   const plain=t=>String(t||'').replace(/^[^A-Za-zÀ-ÿ]+/,'');
-  const lines=[['Date','Type','Client','Projet','N° projet','BC','Début','Fin','Pause (min)','Heures','Km','Taux','Montant','Description','N° facture','Pièces jointes'].map(q).join(';')];
+  const lines=[['Date','Type','Client','Projet','N° projet','BC','Début','Fin','Pause (min)','Heures','Km','Taux','Montant','Devise','Description','N° facture','Pièces jointes'].map(q).join(';')];
   es.forEach(e=>{const p=project(e.projectId)||{},x=isExp(e);
     lines.push([e.date,x?plain(EXP_TYPES[e.type]):'Heures',client(p.clientId)?.name,p.name,p.number,p.po,x?'':e.start,x?'':e.end,x?'':(e.pauseMin||0),
-      x?'':num(entryHours(e)),x&&e.type==='km'?num(Number(e.qty)||0):'',x?(e.type==='km'?num(Number(e.unit)||0):''):num(rateOf(e)),num(amount(e)),e.desc,e.invoiceNo,(e.attachments||[]).map(a=>a.name).join(', ')]
+      x?'':num(entryHours(e)),x&&e.type==='km'?num(Number(e.qty)||0):'',x?(e.type==='km'?num(Number(e.unit)||0):''):num(rateOf(e)),num(amount(e)),curOf(e),e.desc,e.invoiceNo,(e.attachments||[]).map(a=>a.name).join(', ')]
       .map((v,i)=>[8,9,10,11,12].includes(i)?v:q(v)).join(';'));});
   shareFile('﻿'+lines.join('\r\n'),`heures-depenses_${$('rFrom').value||'debut'}_${$('rTo').value||'fin'}.csv`,'text/csv');
+};
+
+/* ================= Rapport Excel « Invoiceable hours » ================= */
+const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC_T[(c^u[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
+function makeZip(files,type){const enc=new TextEncoder(),parts=[],cd=[];let off=0;
+  for(const [name,str] of files){const n=enc.encode(name),d=enc.encode(str),c=crc32(d);
+    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(12,0x21,true);
+    h.setUint32(14,c,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,n.length,true);parts.push(h,n,d);
+    const C=new DataView(new ArrayBuffer(46));C.setUint32(0,0x02014b50,true);C.setUint16(4,20,true);C.setUint16(6,20,true);C.setUint16(8,0x0800,true);C.setUint16(14,0x21,true);
+    C.setUint32(16,c,true);C.setUint32(20,d.length,true);C.setUint32(24,d.length,true);C.setUint16(28,n.length,true);C.setUint32(42,off,true);cd.push(C,n);
+    off+=30+n.length+d.length;}
+  const size=cd.reduce((x,b)=>x+b.byteLength,0),E=new DataView(new ArrayBuffer(22));E.setUint32(0,0x06054b50,true);E.setUint16(8,files.length,true);E.setUint16(10,files.length,true);
+  E.setUint32(12,size,true);E.setUint32(16,off,true);return new Blob([...parts,...cd,E],{type});}
+const xe=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
+function isoWeek(ds){const[y,m,d]=ds.split('-').map(Number);const t=new Date(Date.UTC(y,m-1,d)),day=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-day);
+  const y0=Date.UTC(t.getUTCFullYear(),0,1);return Math.ceil(((t-y0)/86400000+1)/7);}
+const xSerial=ds=>{const[y,m,d]=ds.split('-').map(Number);return (Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/86400000;};
+const EXP_EN={km:'Mileage',mat:'Material',repas:'Meals',heb:'Lodging',stat:'Parking/tolls',autre:'Other'};
+function buildXlsx(title,info,headers,widths,rows,totals){
+  // rows: tableau de cellules {v,t:'s'|'n'|'d'|'f',s:style}
+  const col=i=>String.fromCharCode(65+i),H0=info.length+3; // ligne d'en-tête
+  let r=1,xml='';const row=(cells,ht)=>{xml+=`<row r="${r}"${ht?` ht="${ht}" customHeight="1"`:''}>`+cells.map((c,i)=>{if(c==null)return '';const ref=col(i)+r,st=c.s?` s="${c.s}"`:'';
+      if(c.t==='n'||c.t==='d')return c.v===''||c.v==null?`<c r="${ref}"${st}/>`:`<c r="${ref}"${st}><v>${c.v}</v></c>`;
+      if(c.t==='f')return `<c r="${ref}"${st}><f>${xe(c.v)}</f></c>`;
+      return c.v===''||c.v==null?`<c r="${ref}"${st}/>`:`<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${xe(c.v)}</t></is></c>`;}).join('')+'</row>';r++;};
+  row([{v:title,s:4}],22);info.forEach(t=>row([{v:t,s:0}]));r++;
+  row(headers.map(h=>({v:h,s:1})),20);
+  const first=r;rows.forEach(c=>row(c));const last=Math.max(first,r-1);
+  if(totals)row(totals(first,last));
+  const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="${H0}" topLeftCell="A${H0+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols>
+<sheetData>${xml}</sheetData><autoFilter ref="A${H0}:${col(headers.length-1)}${last}"/>
+<pageMargins left="0.5" right="0.5" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts>
+<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD9D9D9"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFA6A6A6"/></left><right style="thin"><color rgb="FFA6A6A6"/></right><top style="thin"><color rgb="FFA6A6A6"/></top><bottom style="thin"><color rgb="FFA6A6A6"/></bottom><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="12">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="2" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="2" fontId="1" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>
+<xf numFmtId="1" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
+</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const name=title.slice(0,31);
+  return makeZip([
+    ['[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+    ['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${xe(name)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${xe(name)}'!$A$${H0}:$${col(headers.length-1)}$${last}</definedName></definedNames></workbook>`],
+    ['xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ['xl/styles.xml',styles],['xl/worksheets/sheet1.xml',sheet]
+  ],'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+$('rXlsx').onclick=()=>{
+  const pid=$('rProject').value;if(!pid){toast('Choisis d’abord un projet dans les filtres');return;}
+  const p=project(pid),cur=projCur(p),es=rFiltered();
+  if(!es.length){toast('Aucune entrée pour ces filtres');return;}
+  const m2=v=>(Math.round((Number(v)||0)*100)/100).toFixed(2);
+  const rows=[];
+  [...new Set(es.map(e=>e.date))].sort().forEach(d=>{
+    const hs=es.filter(e=>e.date===d&&!isExp(e)).sort((a,b)=>(a.start||'').localeCompare(b.start||'')),xs=es.filter(e=>e.date===d&&isExp(e));
+    const km=xs.filter(e=>e.type==='km').reduce((x,e)=>x+(Number(e.qty)||0),0);
+    const oth=xs.filter(e=>e.type!=='km').map(e=>`${EXP_EN[e.type]||'Expense'} ${m2(e.amount)} ${cur}${e.desc?' ('+e.desc+')':''}`);
+    const expTxt=oth.length?'Expenses: '+oth.join('; '):'';
+    const mk=(h,subj,k,cm)=>[{v:isoWeek(d),t:'n',s:7},{v:xSerial(d),t:'d',s:2},{v:h,t:'n',s:3},{v:subj,s:6},{v:k,t:'n',s:10},{v:'',s:8},{v:cm,s:6}];
+    if(!hs.length){rows.push(mk('',xs.filter(e=>e.type==='km').map(e=>e.desc).filter(Boolean).join('; '),km||'',expTxt));return;}
+    hs.forEach((e,i)=>{const c=[];if(Number(e.pauseMin))c.push('Break: '+e.pauseMin+' min');if(i===0&&expTxt)c.push(expTxt);
+      rows.push(mk(m2(entryHours(e)),e.desc||'',i===0&&km?km:'',c.join(' · ')));});
+  });
+  const cl=client(p.clientId),f=$('rFrom').value,t=$('rTo').value;
+  const blob=buildXlsx('Invoiceable hours',
+    [`Project: ${p.number?p.number+' – ':''}${p.name}${cl?'   |   Client: '+cl.name:''}${p.po?'   |   PO: '+p.po:''}`,
+     `Period: ${f||'…'} to ${t||'…'}   |   Consultant: ${S.settings.name||''}   |   Currency: ${cur}`],
+    ['Week','Date','Time (HRS)','Subject','KM','Mecaer Code','Comments'],[9,12,12,55,9,15,50],rows,
+    (a,b)=>[{v:'Total',s:9},{v:'',s:9},{v:`SUM(C${a}:C${b})`,t:'f',s:5},{v:'',s:9},{v:`SUM(E${a}:E${b})`,t:'f',s:11},{v:'',s:9},{v:'',s:9}]);
+  shareFile(blob,`Invoiceable_hours_${(p.number||p.name).replace(/[^\w-]+/g,'_')}_${f||'debut'}_${t||'fin'}.xlsx`,blob.type);
 };
 
 /* ================= Réglages / sauvegarde ================= */
