@@ -66,6 +66,15 @@ nav button.on{color:var(--brand2);font-weight:600}
 .chip.on{background:var(--brand2);color:#fff;border-color:var(--brand2)}
 .match{font-size:14px;margin-top:6px;min-height:20px}.match.ok{color:var(--ok);font-weight:600}.match.bad{color:var(--warn)}
 .pill.exp{background:#e3ebf7;color:#1f4f8a}
+.pcard{border-left:5px solid transparent}
+.pcard.running{border-left-color:var(--ok)}.pcard.paused{border-left-color:var(--accent)}
+.ph{display:flex;gap:10px;cursor:pointer}
+.pnum{font-size:13px;font-weight:700;color:var(--brand2);letter-spacing:.3px}
+.clk{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.running .clk{color:var(--ok)}.paused .clk{color:var(--accent)}
+.bar{height:7px;background:var(--line);border-radius:4px;margin:10px 0 3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--brand2)}.bar.over i{background:var(--warn)}
+.pcard .btns{margin-top:10px}.pcard .btns button{padding:10px 8px}
 .totals>div{flex:1 1 28%;background:var(--bg);border-radius:10px;padding:10px 4px}
 .totals b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
 .totals span{font-size:12px;color:var(--muted)}
@@ -99,11 +108,17 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 
 <div id="lock"></div>
 
-<header><h1 id="title">Chrono</h1></header>
+<header><h1 id="title">Projets en cours</h1></header>
 
 <main>
   <!-- ===== CHRONO ===== -->
-  <section id="v-chrono">
+  <!-- ===== EN COURS ===== -->
+  <section id="v-home">
+    <div class="card"><div class="totals" id="hSum"></div></div>
+    <div id="hList"></div>
+  </section>
+
+  <section id="v-chrono" class="hidden">
     <div class="card">
       <label for="tNum">N° de projet</label>
       <input id="tNum" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="characters" placeholder="Tape le numéro, ex. : P-101">
@@ -200,7 +215,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <h2>Mes informations</h2>
       <label>Nom</label><input id="sName" placeholder="Ton nom ou entreprise">
       <label>Prochain numéro de facture suggéré</label><input id="sNextInv" placeholder="Ex. : 2026-014">
-      <label>Taux de kilométrage ($/km)</label><input type="number" inputmode="decimal" step="0.01" id="sKm" placeholder="Ex. : 0.70">
+      <label>Taux km par défaut pour les nouveaux projets ($/km)</label><input type="number" inputmode="decimal" step="0.01" id="sKm" placeholder="Ex. : 0.70">
       <label>Arrondir les entrées manuelles au</label>
       <select id="sRound">
         <option value="0">Aucun arrondi</option>
@@ -227,12 +242,13 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       </div>
       <div class="btns"><button class="sec" id="sLockNow">Verrouiller maintenant</button></div>
     </div>
-    <p class="muted" style="text-align:center">Mes heures v1.1</p>
+    <p class="muted" style="text-align:center">Mes heures v1.2</p>
   </section>
 </main>
 
 <nav id="nav">
-  <button data-v="chrono" class="on"><span class="ic">⏱</span>Chrono</button>
+  <button data-v="home" class="on"><span class="ic">🏠</span>En cours</button>
+  <button data-v="chrono"><span class="ic">⏱</span>Chrono</button>
   <button data-v="entries"><span class="ic">☰</span>Entrées</button>
   <button data-v="projects"><span class="ic">📁</span>Projets</button>
   <button data-v="reports"><span class="ic">📊</span>Rapports</button>
@@ -245,10 +261,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 'use strict';
 /* ================= Stockage ================= */
 const KEY='heures_v1', AUTH='heures_auth';
-const blank=()=>({clients:[],projects:[],entries:[],timer:null,settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
+const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
 function load(){try{S=Object.assign(blank(),JSON.parse(localStorage.getItem(KEY)||'{}'));}catch(e){S=blank();}
-  S.settings=Object.assign(blank().settings,S.settings||{});}
+  migrate();}
+function migrate(){S.settings=Object.assign(blank().settings,S.settings||{});S.timers=Array.isArray(S.timers)?S.timers:[];
+  if(S.timer){S.timers.push(S.timer);}delete S.timer;}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Erreur de sauvegarde : '+e.message);}}
 load();
 
@@ -275,7 +293,9 @@ function entryHours(e){
 }
 const client=id=>S.clients.find(c=>c.id===id);
 const project=id=>S.projects.find(p=>p.id===id);
-function rateOf(e){const p=project(e.projectId);if(!p)return 0;if(p.rate!==''&&p.rate!=null)return Number(p.rate)||0;const c=client(p.clientId);return c?Number(c.rate)||0:0;}
+function projRate(p){if(!p)return 0;if(p.rate!==''&&p.rate!=null)return Number(p.rate)||0;const c=client(p.clientId);return c?Number(c.rate)||0:0;}
+function projKm(p){if(p&&p.kmRate!==''&&p.kmRate!=null)return Number(p.kmRate)||0;return Number(S.settings.kmRate)||0;}
+function rateOf(e){if(e.rate!==''&&e.rate!=null)return Number(e.rate)||0;return projRate(project(e.projectId));}
 const amount=e=>isExp(e)?(Number(e.amount)||0):entryHours(e)*rateOf(e);
 const expTotal=es=>es.filter(isExp).reduce((s,e)=>s+amount(e),0);
 function projLabel(p){if(!p)return '(projet supprimé)';const c=client(p.clientId);return (p.number?p.number+' · ':'')+p.name+(c?' — '+c.name:'');}
@@ -344,13 +364,13 @@ document.addEventListener('visibilitychange',()=>{
 });
 
 /* ================= Navigation ================= */
-const titles={chrono:'Chrono',entries:'Entrées',projects:'Clients et projets',reports:'Rapports',settings:'Réglages'};
-let view='chrono';
+const titles={home:'Projets en cours',chrono:'Chrono',entries:'Entrées',projects:'Clients et projets',reports:'Rapports',settings:'Réglages'};
+let view='home';
 $('nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;
   document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('hidden',s.id!=='v-'+view));
   $('title').textContent=titles[view];render();window.scrollTo(0,0);};
-function render(){if(!unlocked)return;({chrono:rChrono,entries:rEntries,projects:rProjects,reports:rReports,settings:rSettings})[view]();}
+function render(){if(!unlocked)return;({home:rHome,chrono:rChrono,entries:rEntries,projects:rProjects,reports:rReports,settings:rSettings})[view]();}
 
 function projectOptions(sel,{all=false,allLabel='Tous les projets',includeClosed=false,clientId=null}={}){
   let ps=S.projects.filter(p=>(includeClosed||!p.closed||p.id===sel)&&(!clientId||p.clientId===clientId));
@@ -359,25 +379,70 @@ function projectOptions(sel,{all=false,allLabel='Tous les projets',includeClosed
 }
 
 /* ================= Chrono ================= */
-let tick=null;
+/* ---- chronos (plusieurs en même temps) ---- */
+const timerOf=pid=>S.timers.find(t=>t.projectId===pid);
 function timerElapsed(t){if(!t)return 0;const now=t.pausedAt||Date.now();return now-t.startTs-(t.pausedMs||0);}
+setInterval(()=>{if(!unlocked)return;document.querySelectorAll('[data-clock]').forEach(el=>{el.textContent=fmtClock(timerElapsed(timerOf(el.dataset.clock)));});},1000);
+function startTimer(pid,desc){if(!project(pid)){toast('Choisis un projet');return;}if(timerOf(pid))return;
+  S.timers.push({projectId:pid,desc:desc||'',startTs:Date.now(),pausedMs:0,pausedAt:null});S.lastProject=pid;save();render();}
+function pauseTimer(pid){const t=timerOf(pid);if(t&&!t.pausedAt){t.pausedAt=Date.now();save();render();}}
+function resumeTimer(pid){const t=timerOf(pid);if(t&&t.pausedAt){t.pausedMs+=Date.now()-t.pausedAt;t.pausedAt=null;save();render();}}
+function stopTimer(pid){
+  const t=timerOf(pid);if(!t)return;const end=t.pausedAt||Date.now();
+  const st=new Date(t.startTs),en=new Date(end);
+  const e={id:uid(),projectId:pid,date:ymd(st),start:hm(st),end:hm(en),pauseMin:Math.round((t.pausedMs||0)/60000),hours:null,
+    rate:projRate(project(pid)),desc:t.desc||'',invoiceNo:'',created:Date.now()};
+  S.entries.push(e);S.timers=S.timers.filter(x=>x!==t);if(chronoPid===pid)$('tDesc').value='';save();render();
+  editEntry(e,false);toast('Temps enregistré');
+}
+function timerButtons(pid,big){const t=timerOf(pid),c=big?'big ':'';
+  if(!t)return `<div class="btns"><button class="${c}ok" data-act="start" data-p="${pid}">▶ Démarrer</button>${big?'':`<button class="sec" data-act="exp" data-p="${pid}">🧾 Dépense</button>`}</div>`;
+  return `<div class="btns">${t.pausedAt?`<button class="${c}" data-act="resume" data-p="${pid}">▶ Reprendre</button>`:`<button class="${c}warn" data-act="pause" data-p="${pid}">❚❚ Pause</button>`}<button class="${c}danger" data-act="stop" data-p="${pid}">■ Arrêter</button></div>`;}
+function bindActs(root){root.querySelectorAll('[data-act]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();const pid=b.dataset.p;
+  ({start:()=>startTimer(pid,view==='chrono'?$('tDesc').value:''),pause:()=>pauseTimer(pid),resume:()=>resumeTimer(pid),stop:()=>stopTimer(pid),exp:()=>newExpense(pid)})[b.dataset.act]();});}
+
+/* ---- écran En cours ---- */
+function rHome(){
+  const act=S.projects.filter(p=>!p.closed);
+  const mo=today().slice(0,7);
+  const tdH=S.entries.filter(e=>e.date===today()).reduce((x,e)=>x+entryHours(e),0);
+  const moH=S.entries.filter(e=>e.date.startsWith(mo)).reduce((x,e)=>x+entryHours(e),0);
+  const nf=S.entries.filter(e=>!e.invoiceNo).reduce((x,e)=>x+amount(e),0);
+  $('hSum').innerHTML=`<div><b>${fmtH(tdH)}</b><span>h aujourd’hui</span></div><div><b>${fmtH(moH)}</b><span>h ce mois</span></div><div><b>${fmt$(nf)}</b><span>non facturé</span></div>`;
+  if(!act.length){$('hList').innerHTML=`<div class="card"><p>Aucun projet en cours.</p><div class="btns"><button id="hNew">+ Créer un projet</button></div></div>`;
+    $('hNew').onclick=()=>{document.querySelector('#nav [data-v=projects]').click();S.clients.length?editProject(null):editClient(null);};return;}
+  const order=recentProjects(true).map(p=>p.id);
+  act.sort((a,b)=>{const ta=timerOf(a.id)?0:1,tb=timerOf(b.id)?0:1;if(ta!==tb)return ta-tb;return order.indexOf(a.id)-order.indexOf(b.id);});
+  $('hList').innerHTML=act.map(p=>{const t=timerOf(p.id),es=S.entries.filter(e=>e.projectId===p.id);
+    const tot=es.reduce((x,e)=>x+entryHours(e),0),mh=es.filter(e=>e.date.startsWith(mo)).reduce((x,e)=>x+entryHours(e),0);
+    const nfp=es.filter(e=>!e.invoiceNo),nfA=nfp.reduce((x,e)=>x+amount(e),0),nfH=nfp.reduce((x,e)=>x+entryHours(e),0);
+    const bud=Number(p.budgetH)||0,pct=bud?tot/bud*100:0,km=projKm(p);
+    return `<div class="card pcard ${t?(t.pausedAt?'paused':'running'):''}">
+    <div class="ph" data-edit="${p.id}"><div class="main" style="flex:1;min-width:0"><div class="pnum">${esc(p.number||'Sans numéro')}</div><div class="t">${esc(p.name)}</div>
+      <div class="s">${esc(client(p.clientId)?.name||'')} · ${fmt$(projRate(p))}/h${km?' · '+fmt$(km)+'/km':''}</div></div>
+      <div class="r">${t?`<div class="clk" data-clock="${p.id}">${fmtClock(timerElapsed(t))}</div><div class="s">${t.pausedAt?'En pause':'En cours depuis '+hm(new Date(t.startTs))}</div>`
+        :`<b>${fmtH(mh)} h</b><div class="s">ce mois</div>`}</div></div>
+    ${bud?`<div class="bar ${pct>100?'over':''}"><i style="width:${Math.min(100,pct)}%"></i></div><div class="s muted">Budget : ${fmtH(tot)} / ${fmtH(bud)} h (${Math.round(pct)} %)</div>`:''}
+    <div class="s muted" style="margin-top:4px">Non facturé : ${fmt$(nfA)}${nfH?' ('+fmtH(nfH)+' h)':''}</div>
+    ${timerButtons(p.id,false)}</div>`;}).join('');
+  bindActs($('hList'));
+  $('hList').querySelectorAll('[data-edit]').forEach(el=>el.onclick=()=>editProject(project(el.dataset.edit)));
+}
+
+/* ---- onglet Chrono ---- */
+let chronoPid=null;
 function rChrono(){
-  const t=S.timer;
-  setChronoProject(t?t.projectId:(S.lastProject||''),true);
-  if(t){$('tDesc').value=t.desc||'';}
-  const B=$('tBtns');
-  if(!t){B.innerHTML='<button class="big ok" id="bStart">▶ Démarrer</button>';$('bStart').onclick=startTimer;}
-  else if(t.pausedAt){B.innerHTML='<div class="btns"><button class="big" id="bResume">▶ Reprendre</button><button class="big danger" id="bStop">■ Arrêter</button></div>';
-    $('bResume').onclick=resumeTimer;$('bStop').onclick=stopTimer;}
-  else{B.innerHTML='<div class="btns"><button class="big warn" id="bPause">❚❚ Pause</button><button class="big danger" id="bStop">■ Arrêter</button></div>';
-    $('bPause').onclick=pauseTimer;$('bStop').onclick=stopTimer;}
+  if(chronoPid===null)chronoPid=S.timers[0]?.projectId||S.lastProject||'';
+  setChronoProject(chronoPid,true);
+  const pid=$('tProject').value,t=timerOf(pid);
+  if(t)$('tDesc').value=t.desc||'';
+  $('tBtns').innerHTML=pid?timerButtons(pid,true):'';bindActs($('tBtns'));
   const st=$('tStatus');
-  if(!t){st.className='status';st.textContent='Prêt';}
+  if(!pid){st.className='status';st.textContent='Choisis un projet';}
+  else if(!t){st.className='status';st.textContent='Prêt';}
   else if(t.pausedAt){st.className='status paused';st.textContent='En pause depuis '+hm(new Date(t.pausedAt));}
   else{st.className='status running';st.textContent='En cours depuis '+hm(new Date(t.startTs))+(t.pausedMs?' · pauses : '+Math.round(t.pausedMs/60000)+' min':'');}
-  clearInterval(tick);const upd=()=>$('tClock').textContent=fmtClock(timerElapsed(S.timer));upd();
-  if(t&&!t.pausedAt)tick=setInterval(upd,1000);
-  // aujourd'hui
+  $('tClock').dataset.clock=pid;$('tClock').textContent=fmtClock(timerElapsed(t));
   const es=S.entries.filter(e=>e.date===today()).sort((a,b)=>(a.start||'').localeCompare(b.start||''));
   const h=es.reduce((s,e)=>s+entryHours(e),0),m=es.reduce((s,e)=>s+amount(e),0);
   $('todayTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmt$(m)}</b><span>valeur</span></div>`;
@@ -385,40 +450,27 @@ function rChrono(){
   bindItems($('todayList'));
 }
 const normNum=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-function recentProjects(){const ids=[];[...S.entries].sort((a,b)=>(b.created||0)-(a.created||0)).forEach(e=>{const p=project(e.projectId);
+function recentProjects(all){const ids=[];[...S.entries].sort((a,b)=>(b.created||0)-(a.created||0)).forEach(e=>{const p=project(e.projectId);
   if(p&&!p.closed&&!ids.includes(p.id))ids.push(p.id);});
-  S.projects.filter(p=>!p.closed).forEach(p=>{if(!ids.includes(p.id))ids.push(p.id);});return ids.slice(0,6).map(project);}
+  S.timers.forEach(t=>{if(!ids.includes(t.projectId)&&project(t.projectId))ids.unshift(t.projectId);});
+  S.projects.filter(p=>!p.closed).forEach(p=>{if(!ids.includes(p.id))ids.push(p.id);});return (all?ids:ids.slice(0,6)).map(project);}
 function showChronoMatch(){const p=project($('tProject').value),m=$('tMatch');
   if(!S.projects.some(x=>!x.closed)){m.className='match bad';m.textContent='Crée d’abord un projet (onglet Projets)';}
   else if(p){m.className='match ok';m.textContent='✓ '+p.name+(client(p.clientId)?' — '+client(p.clientId).name:'');}
   else if($('tNum').value.trim()){m.className='match bad';m.textContent='Aucun projet avec ce numéro';}
   else{m.className='match';m.textContent='';}
-  $('tRecent').innerHTML=recentProjects().map(x=>`<button class="chip ${x.id===$('tProject').value?'on':''}" data-p="${x.id}">${esc(x.number||x.name)}</button>`).join('');
+  $('tRecent').innerHTML=recentProjects().map(x=>{const t=timerOf(x.id);return `<button class="chip ${x.id===$('tProject').value?'on':''}" data-p="${x.id}">${t?(t.pausedAt?'❚❚ ':'● '):''}${esc(x.number||x.name)}</button>`;}).join('');
   $('tRecent').querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>setChronoProject(b.dataset.p));}
 function setChronoProject(pid,fromRender){const p=project(pid);$('tProject').value=p?p.id:'';
   if(document.activeElement!==$('tNum')||!fromRender)$('tNum').value=p?(p.number||p.name):'';
-  if(!fromRender){if(S.timer)S.timer.projectId=$('tProject').value;if(p)S.lastProject=p.id;save();}showChronoMatch();}
+  if(!fromRender){chronoPid=p?p.id:'';if(p)S.lastProject=p.id;save();if(!timerOf(chronoPid))$('tDesc').value='';rChrono();return;}showChronoMatch();}
 $('tNum').oninput=()=>{const v=normNum($('tNum').value);let p=null;
   if(v){const act=S.projects.filter(x=>!x.closed);p=act.find(x=>normNum(x.number)===v)||null;
     if(!p){const c=act.filter(x=>normNum(x.number).includes(v)||normNum(x.name).includes(v));if(c.length===1)p=c[0];}}
-  $('tProject').value=p?p.id:'';if(p){if(S.timer)S.timer.projectId=p.id;S.lastProject=p.id;save();}showChronoMatch();};
+  chronoPid=p?p.id:'';if(p){S.lastProject=p.id;save();}rChrono();};
 $('tNum').onfocus=()=>$('tNum').select();
 $('tExp').onclick=()=>newExpense($('tProject').value||S.lastProject);
-$('tDesc').oninput=()=>{if(S.timer){S.timer.desc=$('tDesc').value;save();}};
-function startTimer(){
-  const pid=$('tProject').value;if(!pid){toast('Choisis un projet');return;}
-  S.timer={projectId:pid,desc:$('tDesc').value,startTs:Date.now(),pausedMs:0,pausedAt:null};S.lastProject=pid;save();rChrono();
-}
-function pauseTimer(){S.timer.pausedAt=Date.now();save();rChrono();}
-function resumeTimer(){const t=S.timer;t.pausedMs+=Date.now()-t.pausedAt;t.pausedAt=null;save();rChrono();}
-function stopTimer(){
-  const t=S.timer;const end=t.pausedAt||Date.now();
-  const st=new Date(t.startTs),en=new Date(end);
-  const e={id:uid(),projectId:$('tProject').value||t.projectId,date:ymd(st),start:hm(st),end:hm(en),
-    pauseMin:Math.round((t.pausedMs||0)/60000),hours:null,desc:$('tDesc').value,invoiceNo:'',created:Date.now()};
-  S.entries.push(e);S.timer=null;$('tDesc').value='';save();render();
-  editEntry(e,false);toast('Temps enregistré');
-}
+$('tDesc').oninput=()=>{const t=timerOf($('tProject').value);if(t){t.desc=$('tDesc').value;save();}};
 
 /* ================= Entrées ================= */
 function expLine(e){return (EXP_TYPES[e.type]||'🧾 Dépense')+(e.type==='km'&&e.qty?` · ${fmtH(Number(e.qty)).replace(/,00$/,'')} km × ${fmt$(Number(e.unit)||0)}`:'');}
@@ -457,7 +509,7 @@ $('eAdd').onclick=()=>{
 };
 function newExpense(pid){
   if(!S.projects.length){toast('Crée d\u2019abord un client et un projet');return;}
-  editExpense({id:uid(),kind:'exp',projectId:pid||'',date:today(),type:'km',qty:'',unit:S.settings.kmRate||'',amount:0,desc:'',invoiceNo:'',created:Date.now()},true);
+  editExpense({id:uid(),kind:'exp',projectId:pid||'',date:today(),type:'km',qty:'',unit:projKm(project(pid))||'',amount:0,desc:'',invoiceNo:'',created:Date.now()},true);
 }
 function editExpense(e,isNew){
   openSheet(`<h3>${isNew?'Nouvelle dépense':'Modifier la dépense'}</h3>
@@ -474,8 +526,9 @@ function editExpense(e,isNew){
   const isKm=()=>$('dT').value==='km';
   const upd=()=>{$('dKm').classList.toggle('hidden',!isKm());$('dA').readOnly=isKm();
     if(isKm()){const a=(Number($('dQ').value)||0)*(Number($('dU').value)||0);$('dA').value=a?a.toFixed(2):'';
-      $('dCalc').textContent=S.settings.kmRate?'':'Astuce : entre ton taux par km dans Réglages pour qu\u2019il soit proposé.';}else $('dCalc').textContent='';};
-  $('dT').onchange=()=>{if(isKm()&&!$('dU').value)$('dU').value=S.settings.kmRate||'';upd();};$('dQ').oninput=upd;$('dU').oninput=upd;upd();
+      $('dCalc').textContent=projKm(project($('dP').value))?'':'Astuce : entre le taux km dans la fiche du projet pour qu\u2019il soit proposé.';}else $('dCalc').textContent='';};
+  $('dT').onchange=()=>{if(isKm()&&!$('dU').value)$('dU').value=projKm(project($('dP').value))||'';upd();};
+  $('dP').onchange=()=>{if(isKm())$('dU').value=projKm(project($('dP').value))||'';upd();};$('dQ').oninput=upd;$('dU').oninput=upd;upd();
   $('dX').onclick=()=>{closeSheet();render();};
   if(!isNew)$('dDel').onclick=()=>{if(confirm('Supprimer cette dépense ?')){S.entries=S.entries.filter(x=>x.id!==e.id);save();closeSheet();render();}};
   $('dS').onclick=()=>{const pid=$('dP').value;if(!pid){toast('Choisis un projet');return;}
@@ -494,7 +547,8 @@ function editEntry(e,isNew){
   <div class="row"><div><label>Début</label><input type="time" id="fS" value="${e.start||''}"></div>
   <div><label>Fin</label><input type="time" id="fE" value="${e.end||''}"></div>
   <div><label>Pause (min)</label><input type="number" inputmode="numeric" min="0" id="fPa" value="${e.pauseMin||0}"></div></div>
-  <label>Heures (calculées ou à entrer directement)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="fH" value="${e.hours!=null&&e.hours!==''?e.hours:''}" placeholder="">
+  <div class="row"><div style="flex:1.4"><label>Heures (calcul ou direct)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="fH" value="${e.hours!=null&&e.hours!==''?e.hours:''}" placeholder=""></div>
+  <div><label>Taux ($/h)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="fRt" value="${e.rate!=null&&e.rate!==''?e.rate:(projRate(project(e.projectId))||'')}"></div></div>
   <div class="muted" id="fCalc"></div>
   <label>Description</label><textarea id="fDe">${esc(e.desc)}</textarea>
   <label>N° de facture</label><input id="fI" value="${esc(e.invoiceNo)}" placeholder="Vide = non facturé">
@@ -504,13 +558,15 @@ function editEntry(e,isNew){
     $('fH').placeholder=tmp.start&&tmp.end?fmtH(r).replace(',','.'):'Ex. : 2.5';
     $('fCalc').textContent=tmp.start&&tmp.end?`Calcul : ${fmtH(h)} h${r!==h?' → arrondi '+fmtH(r)+' h':''} (laisse « Heures » vide pour utiliser ce calcul)`:'';};
   ['fS','fE','fPa'].forEach(i=>$(i).oninput=calc);calc();
+  $('fP').onchange=()=>{$('fRt').value=projRate(project($('fP').value))||'';};
   $('fCancel').onclick=()=>{closeSheet();render();};
   if(!isNew)$('fDel').onclick=()=>{if(confirm('Supprimer cette entrée ?')){S.entries=S.entries.filter(x=>x.id!==e.id);save();closeSheet();render();}};
   $('fSave').onclick=()=>{
     const pid=$('fP').value;if(!pid){toast('Choisis un projet');return;}
     const hv=$('fH').value.trim().replace(',','.');
     const n={...e,projectId:pid,date:$('fD').value||today(),start:$('fS').value,end:$('fE').value,pauseMin:Number($('fPa').value)||0,
-      desc:$('fDe').value.trim(),invoiceNo:$('fI').value.trim(),hours:null};
+      desc:$('fDe').value.trim(),invoiceNo:$('fI').value.trim(),hours:null,
+      rate:$('fRt').value===''?projRate(project(pid)):Number(String($('fRt').value).replace(',','.'))||0};
     if(hv!=='')n.hours=Number(hv);
     else if(n.start&&n.end){const h=entryHours(n),r=roundH(h);if(r!==h)n.hours=Math.round(r*100)/100;}
     else{toast('Entre début/fin ou les heures');return;}
@@ -554,24 +610,27 @@ function editClient(c){
     if(n)S.clients.push(c);save();closeSheet();render();};
 }
 function editProject(p){
-  const n=!p;p=p||{id:uid(),clientId:S.clients[0]?.id||'',name:'',number:'',po:'',rate:'',budgetH:'',desc:'',closed:false};
+  const n=!p;p=p||{id:uid(),clientId:S.clients[0]?.id||'',name:'',number:'',po:'',rate:client(S.clients[0]?.id)?.rate||'',kmRate:S.settings.kmRate||'',budgetH:'',desc:'',closed:false};
   const used=S.entries.filter(e=>e.projectId===p.id).reduce((s,e)=>s+entryHours(e),0);
   openSheet(`<h3>${n?'Nouveau projet':'Projet'}</h3>
   <label>Client</label><select id="pC">${S.clients.map(c=>`<option value="${c.id}" ${c.id===p.clientId?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
   <label>Nom du projet / mandat</label><input id="pN" value="${esc(p.name)}">
   <div class="row"><div><label>N° de projet</label><input id="pNu" value="${esc(p.number)}"></div><div><label>Bon de commande (BC)</label><input id="pPo" value="${esc(p.po)}"></div></div>
-  <div class="row"><div><label>Taux ($/h)</label><input type="number" inputmode="decimal" step="0.01" id="pR" value="${esc(p.rate)}" placeholder="Taux du client"></div>
-  <div><label>Budget (heures)</label><input type="number" inputmode="decimal" step="0.5" id="pB" value="${esc(p.budgetH)}"></div></div>
+  <div class="row"><div><label>Taux horaire ($/h)</label><input type="number" inputmode="decimal" step="0.01" id="pR" value="${esc(p.rate)}" placeholder="Taux du client"></div>
+  <div><label>Taux km ($/km)</label><input type="number" inputmode="decimal" step="0.01" id="pK" value="${esc(p.kmRate??'')}" placeholder="Défaut Réglages"></div></div>
+  <label>Budget (heures)</label><input type="number" inputmode="decimal" step="0.5" id="pB" value="${esc(p.budgetH)}">
+  <div class="muted">Changer un taux ici ne modifie pas les entrées déjà faites, seulement les nouvelles.</div>
   ${!n&&p.budgetH?`<div class="muted">Utilisé : ${fmtH(used)} h sur ${fmtH(Number(p.budgetH))} h (${Math.round(used/Number(p.budgetH)*100)} %)</div>`:''}
   <label>Description / informations</label><textarea id="pD">${esc(p.desc)}</textarea>
-  <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="pCl" style="width:auto" ${p.closed?'checked':''}> Projet fermé (caché du chrono)</label>
+  <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="pCl" style="width:auto" ${p.closed?'checked':''}> Projet fermé (caché de l’écran En cours)</label>
   <div class="btns">${n?'':'<button class="danger" id="pDel">Supprimer</button>'}<button class="sec" id="pX">Annuler</button><button id="pS">Enregistrer</button></div>`);
   $('pX').onclick=closeSheet;
+  if(n)$('pC').onchange=()=>{$('pR').value=client($('pC').value)?.rate||'';};
   if(!n)$('pDel').onclick=()=>{const cnt=S.entries.filter(e=>e.projectId===p.id).length;
     if(cnt){alert(`Ce projet a ${cnt} entrée(s). Ferme-le plutôt que de le supprimer.`);return;}
     if(confirm('Supprimer ce projet ?')){S.projects=S.projects.filter(x=>x.id!==p.id);save();closeSheet();render();}};
   $('pS').onclick=()=>{const name=$('pN').value.trim();if(!name){toast('Nom requis');return;}
-    Object.assign(p,{clientId:$('pC').value,name,number:$('pNu').value.trim(),po:$('pPo').value.trim(),rate:$('pR').value,budgetH:$('pB').value,desc:$('pD').value.trim(),closed:$('pCl').checked});
+    Object.assign(p,{clientId:$('pC').value,name,number:$('pNu').value.trim(),po:$('pPo').value.trim(),rate:$('pR').value,kmRate:$('pK').value,budgetH:$('pB').value,desc:$('pD').value.trim(),closed:$('pCl').checked});
     if(n)S.projects.push(p);save();closeSheet();render();};
 }
 
@@ -653,7 +712,7 @@ $('sFile').onchange=async()=>{
   const f=$('sFile').files[0];if(!f)return;
   try{const j=JSON.parse(await f.text());if(j.app!=='mes-heures'||!j.data)throw new Error('Fichier non reconnu');
     const d=j.data;if(!confirm(`Restaurer ${d.entries?.length||0} entrées, ${d.projects?.length||0} projets et ${d.clients?.length||0} clients ?\nLes données actuelles seront remplacées.`))return;
-    S=Object.assign(blank(),d);S.settings=Object.assign(blank().settings,d.settings||{});S.lastBackup=Date.now();save();toast('Restauration terminée');render();
+    S=Object.assign(blank(),d);migrate();S.lastBackup=Date.now();save();toast('Restauration terminée');render();
   }catch(e){alert('Impossible de restaurer : '+e.message);}
   $('sFile').value='';
 };
