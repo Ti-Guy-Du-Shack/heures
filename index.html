@@ -29,6 +29,14 @@ header h1{margin:0;font-size:19px;font-weight:600;flex:1}
 #hLogo{height:32px;max-width:110px;object-fit:contain;background:#fff;border-radius:6px;padding:3px}
 #lock .logo{max-height:70px;max-width:200px;object-fit:contain;background:#fff;border-radius:10px;padding:6px 10px;margin-bottom:18px}
 #lock .ver{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom));left:0;right:0;font-size:12px;color:#9fb8d4}
+.atts{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.att{position:relative;width:78px;height:78px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;text-align:center;padding:3px;color:var(--muted)}
+.att img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.att .ico{font-size:26px;line-height:1.1}
+.att .nm{max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att .x{position:absolute;top:2px;right:2px;width:24px;height:24px;border-radius:50%;padding:0;font-size:14px;line-height:24px;background:rgba(0,0,0,.6);color:#fff;z-index:2}
+.viewer img{width:100%;border-radius:8px;background:#fff}
+.viewer iframe{width:100%;height:65vh;border:1px solid var(--line);border-radius:8px;background:#fff}
 .logoprev{max-height:90px;max-width:220px;object-fit:contain;border:1px solid var(--line);border-radius:10px;padding:6px;background:#fff;display:block;margin:6px 0}
 main{padding:14px;max-width:720px;margin:0 auto}
 .card{background:var(--card);border-radius:var(--r);padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
@@ -272,7 +280,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.3';
+const VERSION='1.4';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -486,7 +494,7 @@ $('tExp').onclick=()=>newExpense($('tProject').value||S.lastProject);
 $('tDesc').oninput=()=>{const t=timerOf($('tProject').value);if(t){t.desc=$('tDesc').value;save();}};
 
 /* ================= Entrées ================= */
-function expLine(e){return (EXP_TYPES[e.type]||'🧾 Dépense')+(e.type==='km'&&e.qty?` · ${fmtH(Number(e.qty)).replace(/,00$/,'')} km × ${fmt$(Number(e.unit)||0)}`:'');}
+function expLine(e){const n=(e.attachments||[]).length;return (n?'📎'+n+' · ':'')+(EXP_TYPES[e.type]||'🧾 Dépense')+(e.type==='km'&&e.qty?` · ${fmtH(Number(e.qty)).replace(/,00$/,'')} km × ${fmt$(Number(e.unit)||0)}`:'');}
 function itemHTML(e){
   const p=project(e.projectId);
   if(isExp(e))return `<div class="item" data-id="${e.id}"><div class="main"><div class="t">${esc(projLabel(p))}</div>
@@ -534,6 +542,10 @@ function editExpense(e,isNew){
   <label>Montant ($)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dA" value="${e.amount?e.amount:''}">
   <div class="muted" id="dCalc"></div>
   <label>Description</label><textarea id="dDe" placeholder="Ex. : aller-retour Mirabel, fournisseur, no de reçu…">${esc(e.desc)}</textarea>
+  <label>Pièces jointes (reçus, photos, documents)</label>
+  <div class="atts" id="dAtt"></div><div class="muted" id="dAttInfo"></div>
+  <div class="btns"><button class="sec" id="dAddImg">📷 Photo</button><button class="sec" id="dAddDoc">📄 Document</button></div>
+  <input type="file" id="dImgF" accept="image/*" multiple class="hidden"><input type="file" id="dDocF" multiple class="hidden">
   <label>N° de facture</label><input id="dI" value="${esc(e.invoiceNo)}" placeholder="Vide = non facturé">
   <div class="btns">${isNew?'':'<button class="danger" id="dDel">Supprimer</button>'}<button class="sec" id="dX">Annuler</button><button id="dS">Enregistrer</button></div>`);
   const isKm=()=>$('dT').value==='km';
@@ -542,12 +554,15 @@ function editExpense(e,isNew){
       $('dCalc').textContent=projKm(project($('dP').value))?'':'Astuce : entre le taux km dans la fiche du projet pour qu\u2019il soit proposé.';}else $('dCalc').textContent='';};
   $('dT').onchange=()=>{if(isKm()&&!$('dU').value)$('dU').value=projKm(project($('dP').value))||'';upd();};
   $('dP').onchange=()=>{if(isKm())$('dU').value=projKm(project($('dP').value))||'';upd();};$('dQ').oninput=upd;$('dU').oninput=upd;upd();
+  const AE=attEditor(e);
   $('dX').onclick=()=>{closeSheet();render();};
-  if(!isNew)$('dDel').onclick=()=>{if(confirm('Supprimer cette dépense ?')){S.entries=S.entries.filter(x=>x.id!==e.id);save();closeSheet();render();}};
-  $('dS').onclick=()=>{const pid=$('dP').value;if(!pid){toast('Choisis un projet');return;}
+  if(!isNew)$('dDel').onclick=async()=>{if(confirm('Supprimer cette dépense'+((e.attachments||[]).length?' et ses pièces jointes':'')+' ?')){await delAttsOf(e);S.entries=S.entries.filter(x=>x.id!==e.id);save();closeSheet();render();}};
+  $('dS').onclick=async()=>{const pid=$('dP').value;if(!pid){toast('Choisis un projet');return;}
     const amt=Number(String($('dA').value).replace(',','.'))||0;if(!amt){toast(isKm()?'Entre les km et le taux':'Entre le montant');return;}
     const n={...e,projectId:pid,date:$('dD').value||today(),type:$('dT').value,qty:isKm()?$('dQ').value:'',unit:isKm()?$('dU').value:'',
       amount:Math.round(amt*100)/100,desc:$('dDe').value.trim(),invoiceNo:$('dI').value.trim()};
+    $('dS').disabled=true;
+    try{n.attachments=await AE.commit();}catch(err){$('dS').disabled=false;alert('Erreur en enregistrant les pièces jointes : '+err.message);return;}
     const i=S.entries.findIndex(x=>x.id===e.id);if(i>=0)S.entries[i]=n;else S.entries.push(n);
     S.lastProject=pid;save();closeSheet();toast('Dépense enregistrée');render();};
 }
@@ -695,10 +710,10 @@ $('rCsv').onclick=()=>{
   const es=rFiltered();if(!es.length){toast('Rien à exporter');return;}
   const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';const num=v=>(Math.round(v*100)/100).toFixed(2).replace('.',',');
   const plain=t=>String(t||'').replace(/^[^A-Za-zÀ-ÿ]+/,'');
-  const lines=[['Date','Type','Client','Projet','N° projet','BC','Début','Fin','Pause (min)','Heures','Km','Taux','Montant','Description','N° facture'].map(q).join(';')];
+  const lines=[['Date','Type','Client','Projet','N° projet','BC','Début','Fin','Pause (min)','Heures','Km','Taux','Montant','Description','N° facture','Pièces jointes'].map(q).join(';')];
   es.forEach(e=>{const p=project(e.projectId)||{},x=isExp(e);
     lines.push([e.date,x?plain(EXP_TYPES[e.type]):'Heures',client(p.clientId)?.name,p.name,p.number,p.po,x?'':e.start,x?'':e.end,x?'':(e.pauseMin||0),
-      x?'':num(entryHours(e)),x&&e.type==='km'?num(Number(e.qty)||0):'',x?(e.type==='km'?num(Number(e.unit)||0):''):num(rateOf(e)),num(amount(e)),e.desc,e.invoiceNo]
+      x?'':num(entryHours(e)),x&&e.type==='km'?num(Number(e.qty)||0):'',x?(e.type==='km'?num(Number(e.unit)||0):''):num(rateOf(e)),num(amount(e)),e.desc,e.invoiceNo,(e.attachments||[]).map(a=>a.name).join(', ')]
       .map((v,i)=>[8,9,10,11,12].includes(i)?v:q(v)).join(';'));});
   shareFile('﻿'+lines.join('\r\n'),`heures-depenses_${$('rFrom').value||'debut'}_${$('rTo').value||'fin'}.csv`,'text/csv');
 };
@@ -719,7 +734,8 @@ $('sLogoFile').onchange=async()=>{const f=$('sLogoFile').files[0];$('sLogoFile')
 function rSettings(){
   showLogo();$('sVer').textContent='Mes heures v'+VERSION;
   $('sName').value=S.settings.name;$('sNextInv').value=S.settings.nextInv;$('sRound').value=S.settings.round;$('sKm').value=S.settings.kmRate;
-  $('sLastBackup').textContent=S.lastBackup?'Dernière sauvegarde : '+new Date(S.lastBackup).toLocaleString('fr-CA'):'Aucune sauvegarde encore.';
+  const at=allAtts(),sz=at.reduce((x,a)=>x+(a.size||0),0);
+  $('sLastBackup').textContent=(S.lastBackup?'Dernière sauvegarde : '+new Date(S.lastBackup).toLocaleString('fr-CA'):'Aucune sauvegarde encore.')+(at.length?` · Pièces jointes : ${at.length} (${fmtSize(sz)})`:'');
 }
 $('sSave').onclick=()=>{S.settings.name=$('sName').value.trim();S.settings.nextInv=$('sNextInv').value.trim();S.settings.round=$('sRound').value;S.settings.kmRate=$('sKm').value;save();toast('Enregistré');};
 async function shareFile(text,name,type){
@@ -729,15 +745,20 @@ async function shareFile(text,name,type){
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);return true;
 }
 $('sExport').onclick=async()=>{
-  const data={app:'mes-heures',version:1,exported:new Date().toISOString(),data:{...S,lastBackup:null}};
-  const ok=await shareFile(JSON.stringify(data,null,1),`mes-heures-sauvegarde-${today()}.json`,'application/json');
+  const atts=allAtts(),files={};let miss=0;
+  if(atts.length)toast('Préparation de la sauvegarde…');
+  for(const a of atts){try{const b=await fGet(a.id);if(b)files[a.id]=await blobToB64(b);else miss++;}catch(e){miss++;}}
+  if(miss&&!confirm(miss+' pièce(s) jointe(s) introuvable(s). Continuer la sauvegarde ?'))return;
+  const data={app:'mes-heures',version:2,exported:new Date().toISOString(),data:{...S,lastBackup:null},files};
+  const ok=await shareFile(JSON.stringify(data),`mes-heures-sauvegarde-${today()}.json`,'application/json');
   if(ok){S.lastBackup=Date.now();save();rSettings();}
 };
 $('sImport').onclick=()=>$('sFile').click();
 $('sFile').onchange=async()=>{
   const f=$('sFile').files[0];if(!f)return;
   try{const j=JSON.parse(await f.text());if(j.app!=='mes-heures'||!j.data)throw new Error('Fichier non reconnu');
-    const d=j.data;if(!confirm(`Restaurer ${d.entries?.length||0} entrées, ${d.projects?.length||0} projets et ${d.clients?.length||0} clients ?\nLes données actuelles seront remplacées.`))return;
+    const d=j.data;if(!confirm(`Restaurer ${d.entries?.length||0} entrées${j.files?' (avec '+Object.keys(j.files).length+' pièce(s) jointe(s))':''}, ${d.projects?.length||0} projets et ${d.clients?.length||0} clients ?\nLes données actuelles seront remplacées.`))return;
+    if(j.files){await fClear();for(const [id,b64] of Object.entries(j.files)){const b=await (await fetch('data:application/octet-stream;base64,'+b64)).blob();await fPut(id,b);}}
     S=Object.assign(blank(),d);migrate();S.lastBackup=Date.now();save();toast('Restauration terminée');render();
   }catch(e){alert('Impossible de restaurer : '+e.message);}
   $('sFile').value='';
@@ -752,6 +773,76 @@ $('sNewKey').onclick=()=>{
     const key=randKey();a.rk=await sha(a.salt+normKey(key));localStorage.setItem(AUTH,JSON.stringify(a));showKey(key,unlock);});
 };
 $('sLockNow').onclick=lockScreen;
+
+/* ================= Pièces jointes (IndexedDB + compression) ================= */
+let DBP=null;
+function idb(){return DBP||(DBP=new Promise((res,rej)=>{const r=indexedDB.open('mes-heures',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}));}
+async function idbDo(mode,fn){const d=await idb();return new Promise((res,rej)=>{const tx=d.transaction('files',mode),st=tx.objectStore('files');let out;
+  const q=fn(st);if(q)q.onsuccess=()=>{out=q.result;};tx.oncomplete=()=>res(out);tx.onerror=tx.onabort=()=>rej(tx.error||new Error('stockage'));});}
+const fPut=(id,b)=>idbDo('readwrite',st=>st.put(b,id));
+const fGet=id=>idbDo('readonly',st=>st.get(id));
+const fDel=id=>idbDo('readwrite',st=>st.delete(id));
+const fClear=()=>idbDo('readwrite',st=>st.clear());
+const fmtSize=n=>n<1024?n+' o':n<1048576?(n/1024).toFixed(0)+' Ko':(n/1048576).toFixed(1).replace('.',',')+' Mo';
+const allAtts=()=>S.entries.flatMap(e=>e.attachments||[]);
+async function loadImgEl(blob){const u=URL.createObjectURL(blob);try{const im=new Image();await new Promise((ok,ko)=>{im.onload=ok;im.onerror=()=>ko(new Error('image illisible'));im.src=u;});return im;}finally{setTimeout(()=>URL.revokeObjectURL(u),2000);}}
+/* Photos : 1600 px max, JPEG 75 % (assez pour lire un reçu). Documents : gzip si ça réduit la taille. */
+async function prepFile(f){
+  const meta={id:uid(),name:f.name||'fichier',type:f.type||'application/octet-stream',origSize:f.size,gz:false};
+  if(/^image\/(jpeg|png|webp|heic|heif|bmp)$/i.test(f.type)||(!f.type&&/\.(jpe?g|png|heic)$/i.test(f.name))){
+    try{const im=await loadImgEl(f),max=1600,k=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight));
+      const c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+      const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+      const b=await new Promise(r=>c.toBlob(r,'image/jpeg',0.75));
+      if(b&&b.size<f.size){meta.type='image/jpeg';meta.name=meta.name.replace(/\.[^.]+$/,'')+'.jpg';meta.size=b.size;meta.blob=b;return meta;}
+    }catch(e){}
+  }
+  if('CompressionStream' in window&&f.size>4096&&!/^image\/|^video\/|zip|compressed/.test(f.type)){
+    try{const gz=await new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+      if(gz.size<f.size*0.9){meta.gz=true;meta.size=gz.size;meta.blob=gz;return meta;}}catch(e){}
+  }
+  meta.size=f.size;meta.blob=f;return meta;
+}
+async function attBlob(a){const raw=a.blob||await fGet(a.id);if(!raw)throw new Error('fichier introuvable');
+  if(!a.gz)return raw.type===a.type?raw:new Blob([raw],{type:a.type});
+  return new Blob([await new Response(raw.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()],{type:a.type});}
+const attIcon=a=>/pdf/.test(a.type)?'📄':/^image\//.test(a.type)?'🖼':/sheet|excel|csv/.test(a.type)?'📊':/word|document/.test(a.type)?'📝':'📎';
+async function openAtt(a){
+  let b;try{b=await attBlob(a);}catch(e){alert('Impossible d’ouvrir : '+e.message);return;}
+  const url=URL.createObjectURL(b),prev=$('sheet')?.firstElementChild?.innerHTML;
+  const o=document.createElement('div');o.className='overlay';o.style.zIndex=30;
+  o.innerHTML=`<div class="sheet viewer"><h3 style="word-break:break-all">${esc(a.name)}</h3><p class="muted">${fmtSize(b.size)}${a.origSize&&a.origSize!==a.size?' · original '+fmtSize(a.origSize)+' · stocké '+fmtSize(a.size):''}</p>
+    ${/^image\//.test(a.type)?`<img src="${url}" alt="">`:/pdf/.test(a.type)?`<iframe src="${url}"></iframe>`:`<p style="font-size:48px;text-align:center;margin:10px 0">${attIcon(a)}</p>`}
+    <div class="btns"><button class="sec" id="vShare">Partager / Enregistrer</button><a id="vOpen" href="${url}" target="_blank" rel="noopener" style="flex:1;display:flex;text-decoration:none"><button class="sec" style="flex:1">Ouvrir</button></a></div>
+    <div class="btns"><button id="vClose">Fermer</button></div></div>`;
+  document.body.appendChild(o);
+  const close=()=>{o.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  o.onclick=ev=>{if(ev.target===o)close();};o.querySelector('#vClose').onclick=close;
+  o.querySelector('#vShare').onclick=async()=>{const f=new File([b],a.name,{type:a.type});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});}catch(e){}}else{const l=document.createElement('a');l.href=url;l.download=a.name;l.click();}};
+}
+function attEditor(e){
+  const list=(e.attachments||[]).map(a=>({...a})),removed=[];
+  const box=$('dAtt'),info=$('dAttInfo');
+  const draw=()=>{box.innerHTML=list.map((a,i)=>`<div class="att" data-i="${i}">${/^image\//.test(a.type)?'<img alt="">':`<span class="ico">${attIcon(a)}</span><span class="nm">${esc(a.name)}</span>`}<button class="x" data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')||'<span class="muted">Aucune pièce jointe</span>';
+    const tot=list.reduce((x,a)=>x+(a.size||0),0),orig=list.reduce((x,a)=>x+(a.origSize||a.size||0),0);
+    info.textContent=list.length?`${list.length} fichier(s) · ${fmtSize(tot)}${orig>tot*1.05?' (au lieu de '+fmtSize(orig)+')':''}`:'';
+    box.querySelectorAll('.att').forEach(el=>{const a=list[el.dataset.i];el.onclick=ev=>{if(ev.target.dataset.rm!=null)return;openAtt(a);};
+      const im=el.querySelector('img');if(im)attBlob(a).then(b=>{const u=URL.createObjectURL(b);im.onload=()=>URL.revokeObjectURL(u);im.src=u;}).catch(()=>{});});
+    box.querySelectorAll('[data-rm]').forEach(bt=>bt.onclick=ev=>{ev.stopPropagation();const a=list[bt.dataset.rm];
+      if(!confirm('Retirer « '+a.name+' » ?'))return;list.splice(bt.dataset.rm,1);if(!a.blob)removed.push(a.id);draw();});};
+  const add=async files=>{if(!files.length)return;info.textContent='Compression en cours…';
+    for(const f of files){if(f.size>25*1048576&&!confirm(`« ${f.name} » fait ${fmtSize(f.size)}. L’ajouter quand même ?`))continue;list.push(await prepFile(f));}draw();};
+  $('dAddImg').onclick=()=>$('dImgF').click();$('dAddDoc').onclick=()=>$('dDocF').click();
+  $('dImgF').onchange=async()=>{const f=[...$('dImgF').files];$('dImgF').value='';await add(f);};
+  $('dDocF').onchange=async()=>{const f=[...$('dDocF').files];$('dDocF').value='';await add(f);};
+  draw();
+  return {async commit(){for(const a of list)if(a.blob){await fPut(a.id,a.blob);delete a.blob;}for(const id of removed)await fDel(id).catch(()=>{});
+      return list.map(({blob,...a})=>a);}};
+}
+async function delAttsOf(e){for(const a of e.attachments||[])await fDel(a.id).catch(()=>{});}
+async function blobToB64(b){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(r.error);r.readAsDataURL(b);});}
 
 /* ================= Feuille (dialogue) ================= */
 function openSheet(html){closeSheet();const o=document.createElement('div');o.className='overlay';o.id='sheet';
