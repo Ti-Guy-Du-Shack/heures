@@ -305,7 +305,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.6';
+const VERSION='1.7';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -459,23 +459,23 @@ function rHome(){
   const mo=today().slice(0,7);
   const tdH=S.entries.filter(e=>e.date===today()).reduce((x,e)=>x+entryHours(e),0);
   const moH=S.entries.filter(e=>e.date.startsWith(mo)).reduce((x,e)=>x+entryHours(e),0);
-  const nf=sumCur(S.entries.filter(e=>!e.invoiceNo));
-  $('hSum').innerHTML=`<div><b>${fmtH(tdH)}</b><span>h aujourd’hui</span></div><div><b>${fmtH(moH)}</b><span>h ce mois</span></div><div><b>${fmtCur(nf)}</b><span>non facturé</span></div>`;
+  const nfH=S.entries.filter(e=>!e.invoiceNo).reduce((x,e)=>x+entryHours(e),0);
+  $('hSum').innerHTML=`<div><b>${fmtH(tdH)}</b><span>h aujourd’hui</span></div><div><b>${fmtH(moH)}</b><span>h ce mois</span></div><div><b>${fmtH(nfH)}</b><span>h non facturées</span></div>`;
   if(!act.length){$('hList').innerHTML=`<div class="card"><p>Aucun projet en cours.</p><div class="btns"><button id="hNew">+ Créer un projet</button></div></div>`;
     $('hNew').onclick=()=>{document.querySelector('#nav [data-v=projects]').click();S.clients.length?editProject(null):editClient(null);};return;}
   const order=recentProjects(true).map(p=>p.id);
   act.sort((a,b)=>{const ta=timerOf(a.id)?0:1,tb=timerOf(b.id)?0:1;if(ta!==tb)return ta-tb;return order.indexOf(a.id)-order.indexOf(b.id);});
   $('hList').innerHTML=act.map(p=>{const t=timerOf(p.id),es=S.entries.filter(e=>e.projectId===p.id);
     const tot=es.reduce((x,e)=>x+entryHours(e),0),mh=es.filter(e=>e.date.startsWith(mo)).reduce((x,e)=>x+entryHours(e),0);
-    const nfp=es.filter(e=>!e.invoiceNo),nfA=nfp.reduce((x,e)=>x+amount(e),0),nfH=nfp.reduce((x,e)=>x+entryHours(e),0);
+    const nfp=es.filter(e=>!e.invoiceNo),nfX=nfp.filter(isExp).length,nfH=nfp.reduce((x,e)=>x+entryHours(e),0);
     const bud=Number(p.budgetH)||0,pct=bud?tot/bud*100:0,km=projKm(p);
     return `<div class="card pcard ${t?(t.pausedAt?'paused':'running'):''}">
     <div class="ph" data-edit="${p.id}"><div class="main" style="flex:1;min-width:0"><div class="pnum">${esc(p.number||'Sans numéro')}</div><div class="t">${esc(p.name)}</div>
-      <div class="s">${esc(client(p.clientId)?.name||'')} · ${fmt$(projRate(p),projCur(p))}/h${km?' · '+fmt$(km,projCur(p))+'/km':''}</div></div>
+      <div class="s">${esc(client(p.clientId)?.name||'')}${projCur(p)==='USD'?' · USD':''}</div></div>
       <div class="r">${t?`<div class="clk" data-clock="${p.id}">${fmtClock(timerElapsed(t))}</div><div class="s">${t.pausedAt?'En pause':'En cours depuis '+hm(new Date(t.startTs))}</div>`
         :`<b>${fmtH(mh)} h</b><div class="s">ce mois</div>`}</div></div>
     ${bud?`<div class="bar ${pct>100?'over':''}"><i style="width:${Math.min(100,pct)}%"></i></div><div class="s muted">Budget : ${fmtH(tot)} / ${fmtH(bud)} h (${Math.round(pct)} %)</div>`:''}
-    <div class="s muted" style="margin-top:4px">Non facturé : ${fmt$(nfA,projCur(p))}${nfH?' ('+fmtH(nfH)+' h)':''}</div>
+    <div class="s muted" style="margin-top:4px">Non facturé : ${fmtH(nfH)} h${nfX?' · '+nfX+' dépense'+(nfX>1?'s':''):''}</div>
     ${timerButtons(p.id,false)}</div>`;}).join('');
   bindActs($('hList'));
   $('hList').querySelectorAll('[data-edit]').forEach(el=>el.onclick=()=>editProject(project(el.dataset.edit)));
@@ -497,8 +497,8 @@ function rChrono(){
   $('tClock').dataset.clock=pid;$('tClock').textContent=fmtClock(timerElapsed(t));
   const es=S.entries.filter(e=>e.date===today()).sort((a,b)=>(a.start||'').localeCompare(b.start||''));
   const h=es.reduce((s,e)=>s+entryHours(e),0),m=es.reduce((s,e)=>s+amount(e),0);
-  $('todayTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmtCur(sumCur(es))}</b><span>valeur</span></div>`;
-  $('todayList').innerHTML=es.length?es.map(itemHTML).join(''):'<p class="muted">Aucune entrée aujourd’hui.</p>';
+  $('todayTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${es.filter(e=>!isExp(e)).length}</b><span>entrées</span></div><div><b>${es.filter(isExp).length}</b><span>dépenses</span></div>`;
+  $('todayList').innerHTML=es.length?es.map(e=>itemHTML(e,true)).join(''):'<p class="muted">Aucune entrée aujourd’hui.</p>';
   bindItems($('todayList'));
 }
 const normNum=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
@@ -525,16 +525,16 @@ $('tExp').onclick=()=>newExpense($('tProject').value||S.lastProject);
 $('tDesc').oninput=()=>{const t=timerOf($('tProject').value);if(t){t.desc=$('tDesc').value;save();}};
 
 /* ================= Entrées ================= */
-function expLine(e){const n=(e.attachments||[]).length;return (n?'📎'+n+' · ':'')+(EXP_TYPES[e.type]||'🧾 Dépense')+(e.type==='km'&&e.qty?` · ${fmtH(Number(e.qty)).replace(/,00$/,'')} km × ${fmt$(Number(e.unit)||0,curOf(e))}`:'');}
-function itemHTML(e){
+function expLine(e,noMoney){const n=(e.attachments||[]).length;return (n?'📎'+n+' · ':'')+(EXP_TYPES[e.type]||'🧾 Dépense')+(e.type==='km'&&e.qty?` · ${fmtH(Number(e.qty)).replace(/,00$/,'')} km${noMoney?'':' × '+fmt$(Number(e.unit)||0,curOf(e))}`:'');}
+function itemHTML(e,noMoney){
   const p=project(e.projectId);
   if(isExp(e))return `<div class="item" data-id="${e.id}"><div class="main"><div class="t">${esc(projLabel(p))}</div>
-  <div class="s">${esc(expLine(e))}</div><div class="s">${esc(e.desc||'')}${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
-  <div class="r"><b>${fmt$(amount(e),curOf(e))}</b><div class="s"><span class="pill exp">dépense</span></div></div></div>`;
+  <div class="s">${esc(expLine(e,noMoney))}</div><div class="s">${esc(e.desc||'')}${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
+  <div class="r">${noMoney?'':`<b>${fmt$(amount(e),curOf(e))}</b>`}<div class="s"><span class="pill exp">dépense</span></div></div></div>`;
   const time=e.start&&e.end?`${e.start}–${e.end}${Number(e.pauseMin)?' (pause '+e.pauseMin+' min)':''}`:'';
   return `<div class="item" data-id="${e.id}"><div class="main"><div class="t">${esc(projLabel(p))}</div>
   <div class="s">${esc(e.desc||'—')}</div><div class="s">${time}${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
-  <div class="r"><b>${fmtH(entryHours(e))} h</b><div class="s">${fmt$(amount(e),curOf(e))}</div></div></div>`;
+  <div class="r"><b>${fmtH(entryHours(e))} h</b>${noMoney?'':`<div class="s">${fmt$(amount(e),curOf(e))}</div>`}</div></div>`;
 }
 function bindItems(root){root.querySelectorAll('.item[data-id]').forEach(el=>el.onclick=ev=>{
   if(ev.target.matches('input'))return;const e=S.entries.find(x=>x.id===el.dataset.id);if(e)(isExp(e)?editExpense(e,false):editEntry(e,false));});}
