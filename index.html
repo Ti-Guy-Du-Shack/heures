@@ -305,7 +305,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.7';
+const VERSION='1.8';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -472,13 +472,38 @@ function rHome(){
     return `<div class="card pcard ${t?(t.pausedAt?'paused':'running'):''}">
     <div class="ph" data-edit="${p.id}"><div class="main" style="flex:1;min-width:0"><div class="pnum">${esc(p.number||'Sans numéro')}</div><div class="t">${esc(p.name)}</div>
       <div class="s">${esc(client(p.clientId)?.name||'')}${projCur(p)==='USD'?' · USD':''}</div></div>
-      <div class="r">${t?`<div class="clk" data-clock="${p.id}">${fmtClock(timerElapsed(t))}</div><div class="s">${t.pausedAt?'En pause':'En cours depuis '+hm(new Date(t.startTs))}</div>`
+      <div class="r" data-clk="${p.id}" style="cursor:pointer">${t?`<div class="clk" data-clock="${p.id}">${fmtClock(timerElapsed(t))}</div><div class="s">${t.pausedAt?'En pause':'En cours depuis '+hm(new Date(t.startTs))}</div>`
         :`<b>${fmtH(mh)} h</b><div class="s">ce mois</div>`}</div></div>
     ${bud?`<div class="bar ${pct>100?'over':''}"><i style="width:${Math.min(100,pct)}%"></i></div><div class="s muted">Budget : ${fmtH(tot)} / ${fmtH(bud)} h (${Math.round(pct)} %)</div>`:''}
     <div class="s muted" style="margin-top:4px">Non facturé : ${fmtH(nfH)} h${nfX?' · '+nfX+' dépense'+(nfX>1?'s':''):''}</div>
     ${timerButtons(p.id,false)}</div>`;}).join('');
   bindActs($('hList'));
   $('hList').querySelectorAll('[data-edit]').forEach(el=>el.onclick=()=>editProject(project(el.dataset.edit)));
+  $('hList').querySelectorAll('[data-clk]').forEach(el=>el.onclick=ev=>{ev.stopPropagation();const pid=el.dataset.clk;
+    if(timerOf(pid)){editTimer(pid);return;}
+    const last=S.entries.filter(e=>e.projectId===pid&&!isExp(e)).sort((a,b)=>(b.date+(b.start||'')+(b.created||0)).localeCompare(a.date+(a.start||'')+(a.created||0)))[0];
+    if(last)editEntry(last,false);else toast('Aucune entrée d\u2019heures pour ce projet');});
+}
+/* Ajuster un chrono en cours sans l'arrêter */
+function editTimer(pid){
+  const t=timerOf(pid),p=project(pid);if(!t)return;const st=new Date(t.startTs);
+  openSheet(`<h3>Chrono en cours</h3><p class="muted">${esc(projLabel(p))}</p>
+  <div class="timer" style="font-size:40px" id="kClk">${fmtClock(timerElapsed(t))}</div>
+  <div class="status ${t.pausedAt?'paused':'running'}">${t.pausedAt?'En pause depuis '+hm(new Date(t.pausedAt)):'En cours'}</div>
+  <div class="row"><div><label>Date de début</label><input type="date" id="kD" value="${ymd(st)}"></div><div><label>Heure de début</label><input type="time" id="kS" value="${hm(st)}"></div></div>
+  <label>Pauses terminées (min)</label><input type="number" inputmode="numeric" min="0" id="kP" value="${Math.round((t.pausedMs||0)/60000)}">
+  <label>Description du travail</label><textarea id="kDe">${esc(t.desc||'')}</textarea>
+  <div class="muted" id="kInfo"></div>
+  <div class="btns"><button class="danger" id="kDel">Annuler ce chrono</button><button class="sec" id="kX">Fermer</button><button id="kOk">Enregistrer</button></div>`);
+  const calc=()=>{const s0=new Date($('kD').value+'T'+($('kS').value||'00:00')).getTime(),pm=(Number($('kP').value)||0)*60000;
+    const now=t.pausedAt||Date.now();const ms=now-s0-pm;$('kClk').textContent=fmtClock(ms);
+    $('kInfo').textContent=isNaN(s0)?'Date ou heure invalide':s0>Date.now()?'Le début ne peut pas être dans le futur':ms<0?'La pause dépasse le temps écoulé':'';return {s0,pm,ok:!isNaN(s0)&&s0<=Date.now()&&ms>=0};};
+  ['kD','kS','kP'].forEach(i=>$(i).oninput=calc);calc();
+  $('kX').onclick=closeSheet;
+  $('kDel').onclick=()=>{if(confirm('Annuler ce chrono ? Le temps ne sera pas enregistré.')){S.timers=S.timers.filter(x=>x!==t);save();closeSheet();render();toast('Chrono annulé');}};
+  $('kOk').onclick=()=>{const r=calc();if(!r.ok){toast($('kInfo').textContent);return;}
+    t.startTs=r.s0;t.pausedMs=r.pm;t.desc=$('kDe').value.trim();save();closeSheet();render();toast('Chrono ajusté');};
+
 }
 
 /* ---- onglet Chrono ---- */
