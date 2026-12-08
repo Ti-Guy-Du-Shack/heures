@@ -89,6 +89,8 @@ nav button.on{color:var(--brand2);font-weight:600}
 .chip{background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:8px 13px;font-size:15px;border-radius:20px;font-weight:600}
 .chip.on{background:var(--brand2);color:#fff;border-color:var(--brand2)}
 .match{font-size:14px;margin-top:6px;min-height:20px}.match.ok{color:var(--ok);font-weight:600}.match.bad{color:var(--warn)}
+.ocr{font-size:14px;margin-top:6px;min-height:18px;color:var(--brand2)}
+.filled{background:#fff6d6!important;transition:background 1.5s}
 .pill.exp{background:#e3ebf7;color:#1f4f8a}
 .pcard{border-left:5px solid transparent}
 .pcard.running{border-left-color:var(--ok)}.pcard.paused{border-left-color:var(--accent)}
@@ -138,7 +140,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   <!-- ===== CHRONO ===== -->
   <!-- ===== EN COURS ===== -->
   <section id="v-home">
-    <div class="card"><div class="totals" id="hSum"></div></div>
+    <div class="card"><div class="totals" id="hSum"></div><div class="btns"><button class="sec" id="hExp">🧾 Nouvelle dépense (avec ou sans projet)</button></div></div>
     <div id="hList"></div>
   </section>
 
@@ -305,7 +307,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.8';
+const VERSION='1.9';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -330,7 +332,7 @@ const fmtClock=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/
 const dayLabel=d=>new Date(d+'T12:00').toLocaleDateString('fr-CA',{weekday:'long',day:'numeric',month:'long'});
 function toMin(t){if(!t)return null;const[a,b]=t.split(':').map(Number);return a*60+b;}
 const isExp=e=>e&&e.kind==='exp';
-const EXP_TYPES={km:'🚗 Kilométrage',mat:'🔧 Matériel',repas:'🍽 Repas',heb:'🏨 Hébergement',stat:'🅿 Stationnement / péage',autre:'🧾 Autre'};
+const EXP_TYPES={mat:'🛒 Achat / matériel',repas:'🍽 Repas',heb:'🏨 Hébergement',stat:'🅿 Stationnement / péage',km:'🚗 Kilométrage',autre:'🧾 Autre'};
 function entryHours(e){
   if(isExp(e))return 0;
   if(e.hours!=null&&e.hours!=='')return Number(e.hours)||0;
@@ -341,7 +343,7 @@ const client=id=>S.clients.find(c=>c.id===id);
 const project=id=>S.projects.find(p=>p.id===id);
 function projRate(p){if(!p)return 0;if(p.rate!==''&&p.rate!=null)return Number(p.rate)||0;const c=client(p.clientId);return c?Number(c.rate)||0:0;}
 function projCur(p){return (p&&p.currency)||client(p?.clientId)?.currency||'CAD';}
-const curOf=e=>projCur(project(e.projectId));
+const curOf=e=>project(e.projectId)?projCur(project(e.projectId)):(e.currency||'CAD');
 function sumCur(es,f){f=f||amount;const m={};es.forEach(e=>{const v=f(e);if(v){const c=curOf(e);m[c]=(m[c]||0)+v;}});return m;}
 function fmtCur(m){const k=Object.keys(m).sort();return k.length?k.map(c=>fmt$(m[c],c)).join(' + '):fmt$(0);}
 const expOnly=e=>isExp(e)?amount(e):0,feeOnly=e=>isExp(e)?0:amount(e);
@@ -350,7 +352,7 @@ function projKm(p){if(p&&p.kmRate!==''&&p.kmRate!=null)return Number(p.kmRate)||
 function rateOf(e){if(e.rate!==''&&e.rate!=null)return Number(e.rate)||0;return projRate(project(e.projectId));}
 const amount=e=>isExp(e)?(Number(e.amount)||0):entryHours(e)*rateOf(e);
 const expTotal=es=>es.filter(isExp).reduce((s,e)=>s+amount(e),0);
-function projLabel(p){if(!p)return '(projet supprimé)';const c=client(p.clientId);return (p.number?p.number+' · ':'')+p.name+(c?' — '+c.name:'');}
+function projLabel(p){if(!p)return 'Sans projet';const c=client(p.clientId);return (p.number?p.number+' · ':'')+p.name+(c?' — '+c.name:'');}
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2200);}
 
 /* ================= NIP / verrou ================= */
@@ -454,6 +456,7 @@ function bindActs(root){root.querySelectorAll('[data-act]').forEach(b=>b.onclick
   ({start:()=>startTimer(pid,view==='chrono'?$('tDesc').value:''),pause:()=>pauseTimer(pid),resume:()=>resumeTimer(pid),stop:()=>stopTimer(pid),exp:()=>newExpense(pid)})[b.dataset.act]();});}
 
 /* ---- écran En cours ---- */
+$('hExp').onclick=()=>newExpense('');
 function rHome(){
   const act=S.projects.filter(p=>!p.closed);
   const mo=today().slice(0,7);
@@ -554,7 +557,7 @@ function expLine(e,noMoney){const n=(e.attachments||[]).length;return (n?'📎'+
 function itemHTML(e,noMoney){
   const p=project(e.projectId);
   if(isExp(e))return `<div class="item" data-id="${e.id}"><div class="main"><div class="t">${esc(projLabel(p))}</div>
-  <div class="s">${esc(expLine(e,noMoney))}</div><div class="s">${esc(e.desc||'')}${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
+  <div class="s">${esc(expLine(e,noMoney))}</div><div class="s">${esc([e.supplier,e.desc].filter(Boolean).join(' · '))}${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
   <div class="r">${noMoney?'':`<b>${fmt$(amount(e),curOf(e))}</b>`}<div class="s"><span class="pill exp">dépense</span></div></div></div>`;
   const time=e.start&&e.end?`${e.start}–${e.end}${Number(e.pauseMin)?' (pause '+e.pauseMin+' min)':''}`:'';
   return `<div class="item" data-id="${e.id}"><div class="main"><div class="t">${esc(projLabel(p))}</div>
@@ -565,9 +568,9 @@ function bindItems(root){root.querySelectorAll('.item[data-id]').forEach(el=>el.
   if(ev.target.matches('input'))return;const e=S.entries.find(x=>x.id===el.dataset.id);if(e)(isExp(e)?editExpense(e,false):editEntry(e,false));});}
 function rEntries(){
   if(!$('eMonth').value)$('eMonth').value=today().slice(0,7);
-  const pv=$('eProject').value;$('eProject').innerHTML=projectOptions(pv,{all:true,includeClosed:true});
+  const pv=$('eProject').value;$('eProject').innerHTML=projectOptions(pv,{all:true,includeClosed:true})+`<option value="__none" ${pv==='__none'?'selected':''}>— Dépenses sans projet —</option>`;
   const mo=$('eMonth').value,pid=$('eProject').value;
-  const es=S.entries.filter(e=>e.date.startsWith(mo)&&(!pid||e.projectId===pid)).sort((a,b)=>(b.date+(b.start||'')).localeCompare(a.date+(a.start||'')));
+  const es=S.entries.filter(e=>e.date.startsWith(mo)&&(!pid||(pid==='__none'?!project(e.projectId):e.projectId===pid))).sort((a,b)=>(b.date+(b.start||'')).localeCompare(a.date+(a.start||'')));
   const h=es.reduce((s,e)=>s+entryHours(e),0),m=es.reduce((s,e)=>s+amount(e),0),x=expTotal(es);
   $('eTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmtCur(sumCur(es,expOnly))}</b><span>dépenses</span></div><div><b>${fmtCur(sumCur(es))}</b><span>total</span></div>`;
   let html='',cur='';
@@ -585,42 +588,69 @@ $('eAdd').onclick=()=>{
   $('xD').onclick=()=>newExpense(S.lastProject);
 };
 function newExpense(pid){
-  if(!S.projects.length){toast('Crée d\u2019abord un client et un projet');return;}
-  editExpense({id:uid(),kind:'exp',projectId:pid||'',date:today(),type:'km',qty:'',unit:projKm(project(pid))||'',amount:0,desc:'',invoiceNo:'',created:Date.now()},true);
+  editExpense({id:uid(),kind:'exp',projectId:pid||'',date:today(),type:'mat',qty:'',unit:'',amount:0,supplier:'',desc:'',invoiceNo:'',created:Date.now()},true);
 }
 function editExpense(e,isNew){
   openSheet(`<h3>${isNew?'Nouvelle dépense':'Modifier la dépense'}</h3>
-  <label>Projet</label><select id="dP">${projectOptions(e.projectId,{includeClosed:!isNew})}</select>
-  <div class="row"><div><label>Date</label><input type="date" id="dD" value="${e.date}"></div>
-  <div><label>Type</label><select id="dT">${Object.entries(EXP_TYPES).map(([k,v])=>`<option value="${k}" ${k===e.type?'selected':''}>${v}</option>`).join('')}</select></div></div>
-  <div id="dKm" class="row"><div><label>Kilomètres</label><input type="number" inputmode="decimal" step="0.1" min="0" id="dQ" value="${esc(e.qty)}"></div>
-  <div><label>Taux ($/km)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dU" value="${esc(e.unit)}"></div></div>
-  <label>Montant ($)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dA" value="${e.amount?e.amount:''}">
-  <div class="muted" id="dCalc"></div>
-  <label>Description</label><textarea id="dDe" placeholder="Ex. : aller-retour Mirabel, fournisseur, no de reçu…">${esc(e.desc)}</textarea>
-  <label>Pièces jointes (reçus, photos, documents)</label>
+  <label>Projet</label><select id="dP">${projectOptions(e.projectId,{all:true,allLabel:'— Aucun projet —',includeClosed:!isNew})}</select>
+  <div id="dCurW"><label>Devise</label><select id="dCur">${CUR_OPTS(e.currency||'CAD')}</select></div>
+  <label>Type</label><div class="chips" id="dTc">${Object.entries(EXP_TYPES).map(([k,v])=>`<button type="button" class="chip ${k===e.type?'on':''}" data-t="${k}">${v}</button>`).join('')}</div>
+  <input type="hidden" id="dT" value="${e.type||'mat'}">
+  <label>Pièces jointes (photo de la facture, documents)</label>
   <div class="atts" id="dAtt"></div><div class="muted" id="dAttInfo"></div>
   <div class="btns"><button class="sec" id="dAddImg">📷 Photo</button><button class="sec" id="dAddDoc">📄 Document</button></div>
+  <div class="btns hidden" id="dOcrW"><button class="sec" id="dOcrB">🔍 Lire la facture</button></div>
+  <div class="ocr" id="dOcr"></div>
   <input type="file" id="dImgF" accept="image/*" multiple class="hidden"><input type="file" id="dDocF" multiple class="hidden">
+  <div id="dSupW"><label>Fournisseur</label><input id="dF" value="${esc(e.supplier||'')}" placeholder="Ex. : Canadian Tire, Esso, Hôtel…"></div>
+  <div id="dKm" class="row"><div><label>Kilomètres</label><input type="number" inputmode="decimal" step="0.1" min="0" id="dQ" value="${esc(e.qty)}"></div>
+  <div><label>Taux $/km (facultatif)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dU" value="${esc(e.unit)}"></div></div>
+  <div class="row"><div><label>Montant total</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dA" value="${e.amount?e.amount:''}"></div>
+  <div><label>Date</label><input type="date" id="dD" value="${e.date}"></div></div>
+  <div class="muted" id="dCalc"></div>
+  <label>Description</label><textarea id="dDe" placeholder="Ex. : pièces pour essai, aller-retour Mirabel, n° de reçu…">${esc(e.desc)}</textarea>
   <label>N° de facture</label><input id="dI" value="${esc(e.invoiceNo)}" placeholder="Vide = non facturé">
   <div class="btns">${isNew?'':'<button class="danger" id="dDel">Supprimer</button>'}<button class="sec" id="dX">Annuler</button><button id="dS">Enregistrer</button></div>`);
   const isKm=()=>$('dT').value==='km';
-  const upd=()=>{$('dKm').classList.toggle('hidden',!isKm());$('dA').readOnly=isKm();
-    if(isKm()){const a=(Number($('dQ').value)||0)*(Number($('dU').value)||0);$('dA').value=a?a.toFixed(2):'';
-      $('dCalc').textContent=projKm(project($('dP').value))?'':'Astuce : entre le taux km dans la fiche du projet pour qu\u2019il soit proposé.';}else $('dCalc').textContent='';};
-  $('dT').onchange=()=>{if(isKm()&&!$('dU').value)$('dU').value=projKm(project($('dP').value))||'';upd();};
-  $('dP').onchange=()=>{if(isKm())$('dU').value=projKm(project($('dP').value))||'';upd();};$('dQ').oninput=upd;$('dU').oninput=upd;upd();
-  const AE=attEditor(e);
+  const curNow=()=>project($('dP').value)?projCur(project($('dP').value)):$('dCur').value;
+  const upd=()=>{const pr=project($('dP').value);$('dCurW').classList.toggle('hidden',!!pr);
+    $('dKm').classList.toggle('hidden',!isKm());$('dSupW').classList.toggle('hidden',isKm());
+    const r=Number($('dU').value)||0;$('dA').readOnly=isKm()&&r>0;
+    if(isKm()&&r>0){const a=(Number($('dQ').value)||0)*r;$('dA').value=a?a.toFixed(2):'';$('dCalc').textContent='Montant = km × taux';}
+    else $('dCalc').textContent=isKm()?'Sans taux, tu peux entrer le montant toi-même, ou le laisser vide.':'';
+    $('dCalc').textContent+=(pr?'':' Devise de la dépense : '+$('dCur').value+'.');};
+  $('dTc').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{$('dT').value=b.dataset.t;
+    $('dTc').querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));
+    if(isKm()&&!$('dU').value)$('dU').value=projKm(project($('dP').value))||'';upd();});
+  $('dP').onchange=()=>{if(isKm())$('dU').value=projKm(project($('dP').value))||'';upd();};
+  $('dCur').onchange=upd;$('dQ').oninput=upd;$('dU').oninput=upd;upd();
+  /* ---- lecture de la facture (OCR) ---- */
+  const flash=el=>{el.classList.add('filled');setTimeout(()=>el.classList.remove('filled'),2500);};
+  const readInvoice=async(blob,force)=>{if(!blob)return;const st=$('dOcr');
+    try{st.textContent='Lecture de la facture…';
+      const r=parseReceipt(await ocrImage(blob,pc=>{if($('dOcr'))st.textContent='Lecture de la facture… '+pc+' %';}));
+      if(!$('dOcr'))return;const got=[];
+      if(r.supplier&&(force||!$('dF').value.trim())){$('dF').value=r.supplier;flash($('dF'));got.push('fournisseur');}
+      if(r.total&&!isKm()&&(force||!$('dA').value)){$('dA').value=r.total.toFixed(2);flash($('dA'));got.push('montant');}
+      if(r.date&&isNew&&(force||$('dD').value===today())&&r.date!==$('dD').value){$('dD').value=r.date;flash($('dD'));got.push('date');}
+      st.textContent=got.length?'✓ Lu : '+got.join(', ')+'. Vérifie avant d’enregistrer.':(r.supplier||r.total?'Rien de nouveau à remplir.':'Je n’ai pas pu lire le fournisseur ni le total. Essaie une photo plus nette ou le mode document.');
+    }catch(err){if($('dOcr'))st.textContent='Lecture impossible : '+(navigator.onLine?err.message:'il faut Internet la première fois.');}};
+  let AE=null;AE=attEditor(e,{onImage:b=>{if(!isKm())readInvoice(b,false);},onRetouch:b=>{if(!isKm())readInvoice(b,false);},
+    onChange:()=>{const w=$('dOcrW');if(w&&AE)w.classList.toggle('hidden',!AE.hasImage());}});
+  $('dOcrW').classList.toggle('hidden',!AE.hasImage());
+  $('dOcrB').onclick=async()=>readInvoice(await AE.lastImage(),true);
   $('dX').onclick=()=>{closeSheet();render();};
   if(!isNew)$('dDel').onclick=async()=>{if(confirm('Supprimer cette dépense'+((e.attachments||[]).length?' et ses pièces jointes':'')+' ?')){await delAttsOf(e);S.entries=S.entries.filter(x=>x.id!==e.id);save();closeSheet();render();}};
-  $('dS').onclick=async()=>{const pid=$('dP').value;if(!pid){toast('Choisis un projet');return;}
-    const amt=Number(String($('dA').value).replace(',','.'))||0;if(!amt){toast(isKm()?'Entre les km et le taux':'Entre le montant');return;}
-    const n={...e,projectId:pid,date:$('dD').value||today(),type:$('dT').value,qty:isKm()?$('dQ').value:'',unit:isKm()?$('dU').value:'',
-      amount:Math.round(amt*100)/100,desc:$('dDe').value.trim(),invoiceNo:$('dI').value.trim()};
+  $('dS').onclick=async()=>{const pid=project($('dP').value)?$('dP').value:'';
+    const amt=Number(String($('dA').value).replace(',','.'))||0;
+    if(isKm()&&!(Number($('dQ').value)>0)){toast('Entre le nombre de km');return;}
+    if(!isKm()&&!amt){toast('Entre le montant');return;}
+    const n={...e,projectId:pid,currency:pid?'':$('dCur').value,date:$('dD').value||today(),type:$('dT').value,qty:isKm()?$('dQ').value:'',unit:isKm()?$('dU').value:'',
+      amount:Math.round(amt*100)/100,supplier:isKm()?'':$('dF').value.trim(),desc:$('dDe').value.trim(),invoiceNo:$('dI').value.trim()};
     $('dS').disabled=true;
     try{n.attachments=await AE.commit();}catch(err){$('dS').disabled=false;alert('Erreur en enregistrant les pièces jointes : '+err.message);return;}
     const i=S.entries.findIndex(x=>x.id===e.id);if(i>=0)S.entries[i]=n;else S.entries.push(n);
-    S.lastProject=pid;save();closeSheet();toast('Dépense enregistrée');render();};
+    if(pid)S.lastProject=pid;save();closeSheet();toast('Dépense enregistrée');render();};
 }
 
 function roundH(h){const r=Number(S.settings.round)||0;if(!r)return h;const step=r/60;return Math.round(h/step)*step;}
@@ -725,19 +755,19 @@ function monthRange(off){const d=new Date();const a=new Date(d.getFullYear(),d.g
 let rSel=new Set();
 function rFiltered(){
   const f=$('rFrom').value,t=$('rTo').value,c=$('rClient').value,p=$('rProject').value,inv=$('rInv').value;
-  return S.entries.filter(e=>(!f||e.date>=f)&&(!t||e.date<=t)&&(!p||e.projectId===p)&&(!c||project(e.projectId)?.clientId===c)
+  return S.entries.filter(e=>(!f||e.date>=f)&&(!t||e.date<=t)&&(!p||(p==='__none'?!project(e.projectId):e.projectId===p))&&(!c||project(e.projectId)?.clientId===c)
     &&(inv==='all'||(inv==='no'?!e.invoiceNo:!!e.invoiceNo))).sort((a,b)=>(a.date+(a.start||'')).localeCompare(b.date+(b.start||'')));
 }
 function rReports(){
   if(!$('rFrom').value){const[a,b]=monthRange(0);$('rFrom').value=a;$('rTo').value=b;}
   const cv=$('rClient').value;$('rClient').innerHTML='<option value="">Tous les clients</option>'+[...S.clients].sort((a,b)=>a.name.localeCompare(b.name,'fr')).map(c=>`<option value="${c.id}" ${c.id===cv?'selected':''}>${esc(c.name)}</option>`).join('');
-  const pv=$('rProject').value;$('rProject').innerHTML=projectOptions(pv,{all:true,includeClosed:true,clientId:$('rClient').value||null});
+  const pv=$('rProject').value;$('rProject').innerHTML=projectOptions(pv,{all:true,includeClosed:true,clientId:$('rClient').value||null})+($('rClient').value?'':`<option value="__none" ${pv==='__none'?'selected':''}>— Dépenses sans projet —</option>`);
   const es=rFiltered();rSel=new Set([...rSel].filter(id=>es.some(e=>e.id===id)));
   const h=es.reduce((s,e)=>s+entryHours(e),0),m=es.reduce((s,e)=>s+amount(e),0),x=expTotal(es);
   $('rTotals').innerHTML=`<div><b>${fmtH(h)}</b><span>heures</span></div><div><b>${fmtCur(sumCur(es,feeOnly))}</b><span>honoraires</span></div><div><b>${fmtCur(sumCur(es,expOnly))}</b><span>dépenses</span></div><div style="flex-basis:100%"><b>${fmtCur(sumCur(es))}</b><span>total avant taxes</span></div>`;
-  const by={};es.forEach(e=>{const k=e.projectId;by[k]=by[k]||{h:0,m:0,x:0};by[k].h+=entryHours(e);by[k].m+=amount(e);if(isExp(e))by[k].x+=amount(e);});
+  const by={};es.forEach(e=>{const k=project(e.projectId)?e.projectId:'_'+curOf(e);by[k]=by[k]||{h:0,m:0,x:0};by[k].h+=entryHours(e);by[k].m+=amount(e);if(isExp(e))by[k].x+=amount(e);});
   const rows=Object.entries(by).sort((a,b)=>projLabel(project(a[0])).localeCompare(projLabel(project(b[0])),'fr'));
-  $('rByProject').innerHTML=rows.length?'<tr><th>Projet</th><th class="n">Heures</th><th class="n">Dépenses</th><th class="n">Total</th></tr>'+rows.map(([k,v])=>`<tr><td>${esc(projLabel(project(k)))}</td><td class="n">${fmtH(v.h)}</td><td class="n">${fmt$(v.x,projCur(project(k)))}</td><td class="n">${fmt$(v.m,projCur(project(k)))}</td></tr>`).join(''):'<tr><td class="muted">Rien pour ces filtres.</td></tr>';
+  $('rByProject').innerHTML=rows.length?'<tr><th>Projet</th><th class="n">Heures</th><th class="n">Dépenses</th><th class="n">Total</th></tr>'+rows.map(([k,v])=>{const c=k[0]==='_'?k.slice(1):projCur(project(k));return `<tr><td>${esc(k[0]==='_'?'Sans projet':projLabel(project(k)))}</td><td class="n">${fmtH(v.h)}</td><td class="n">${fmt$(v.x,c)}</td><td class="n">${fmt$(v.m,c)}</td></tr>`;}).join(''):'<tr><td class="muted">Rien pour ces filtres.</td></tr>';
   $('rList').innerHTML=es.map(e=>`<div class="item" data-id="${e.id}"><input type="checkbox" class="chk" data-s="${e.id}" ${rSel.has(e.id)?'checked':''}>
     <div class="main"><div class="t">${e.date} · ${esc(project(e.projectId)?.name||'')}</div><div class="s">${isExp(e)?esc(expLine(e))+(e.desc?' · ':''):''}${esc(e.desc||(isExp(e)?'':'—'))}</div>
     <div class="s">${e.invoiceNo?`<span class="pill inv">Fact. ${esc(e.invoiceNo)}</span>`:'<span class="pill no">Non facturé</span>'}</div></div>
@@ -768,10 +798,10 @@ $('rCsv').onclick=()=>{
   const es=rFiltered();if(!es.length){toast('Rien à exporter');return;}
   const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';const num=v=>(Math.round(v*100)/100).toFixed(2).replace('.',',');
   const plain=t=>String(t||'').replace(/^[^A-Za-zÀ-ÿ]+/,'');
-  const lines=[['Date','Type','Client','Projet','N° projet','BC','Début','Fin','Pause (min)','Heures','Km','Taux','Montant','Devise','Description','N° facture','Pièces jointes'].map(q).join(';')];
+  const lines=[['Date','Type','Client','Projet','N° projet','BC','Début','Fin','Pause (min)','Heures','Km','Taux','Montant','Devise','Description','N° facture','Pièces jointes','Fournisseur'].map(q).join(';')];
   es.forEach(e=>{const p=project(e.projectId)||{},x=isExp(e);
     lines.push([e.date,x?plain(EXP_TYPES[e.type]):'Heures',client(p.clientId)?.name,p.name,p.number,p.po,x?'':e.start,x?'':e.end,x?'':(e.pauseMin||0),
-      x?'':num(entryHours(e)),x&&e.type==='km'?num(Number(e.qty)||0):'',x?(e.type==='km'?num(Number(e.unit)||0):''):num(rateOf(e)),num(amount(e)),curOf(e),e.desc,e.invoiceNo,(e.attachments||[]).map(a=>a.name).join(', ')]
+      x?'':num(entryHours(e)),x&&e.type==='km'?num(Number(e.qty)||0):'',x?(e.type==='km'?num(Number(e.unit)||0):''):num(rateOf(e)),num(amount(e)),curOf(e),e.desc,e.invoiceNo,(e.attachments||[]).map(a=>a.name).join(', '),x?e.supplier||'':'']
       .map((v,i)=>[8,9,10,11,12].includes(i)?v:q(v)).join(';'));});
   shareFile('﻿'+lines.join('\r\n'),`heures-depenses_${$('rFrom').value||'debut'}_${$('rTo').value||'fin'}.csv`,'text/csv');
 };
@@ -839,7 +869,7 @@ function buildXlsx(title,info,headers,widths,rows,totals){
   ],'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 $('rXlsx').onclick=()=>{
-  const pid=$('rProject').value;if(!pid){toast('Choisis d’abord un projet dans les filtres');return;}
+  const pid=$('rProject').value;if(!project(pid)){toast('Choisis d’abord un projet dans les filtres');return;}
   const p=project(pid),cur=projCur(p),es=rFiltered();
   if(!es.length){toast('Aucune entrée pour ces filtres');return;}
   const m2=v=>(Math.round((Number(v)||0)*100)/100).toFixed(2);
@@ -847,7 +877,7 @@ $('rXlsx').onclick=()=>{
   [...new Set(es.map(e=>e.date))].sort().forEach(d=>{
     const hs=es.filter(e=>e.date===d&&!isExp(e)).sort((a,b)=>(a.start||'').localeCompare(b.start||'')),xs=es.filter(e=>e.date===d&&isExp(e));
     const km=xs.filter(e=>e.type==='km').reduce((x,e)=>x+(Number(e.qty)||0),0);
-    const oth=xs.filter(e=>e.type!=='km').map(e=>`${EXP_EN[e.type]||'Expense'} ${m2(e.amount)} ${cur}${e.desc?' ('+e.desc+')':''}`);
+    const oth=xs.filter(e=>e.type!=='km').map(e=>`${EXP_EN[e.type]||'Expense'} ${m2(e.amount)} ${cur}${[e.supplier,e.desc].filter(Boolean).length?' ('+[e.supplier,e.desc].filter(Boolean).join(' – ')+')':''}`);
     const expTxt=oth.length?'Expenses: '+oth.join('; '):'';
     const mk=(h,subj,k,cm)=>[{v:isoWeek(d),t:'n',s:7},{v:xSerial(d),t:'d',s:2},{v:h,t:'n',s:3},{v:subj,s:6},{v:k,t:'n',s:10},{v:'',s:8},{v:cm,s:6}];
     if(!hs.length){rows.push(mk('',xs.filter(e=>e.type==='km').map(e=>e.desc).filter(Boolean).join('; '),km||'',expTxt));return;}
@@ -968,29 +998,29 @@ async function openAtt(a,onEdit){
   o.querySelector('#vShare').onclick=async()=>{const f=new File([b],a.name,{type:a.type});
     if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});}catch(e){}}else{const l=document.createElement('a');l.href=url;l.download=a.name;l.click();}};
 }
-function attEditor(e){
+function attEditor(e,opt){opt=opt||{};
   const list=(e.attachments||[]).map(a=>({...a})),removed=[];
   const box=$('dAtt'),info=$('dAttInfo');
   const draw=()=>{box.innerHTML=list.map((a,i)=>`<div class="att" data-i="${i}">${/^image\//.test(a.type)?'<img alt="">':`<span class="ico">${attIcon(a)}</span><span class="nm">${esc(a.name)}</span>`}<button class="x" data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')||'<span class="muted">Aucune pièce jointe</span>';
     const tot=list.reduce((x,a)=>x+(a.size||0),0),orig=list.reduce((x,a)=>x+(a.origSize||a.size||0),0);
-    info.textContent=list.length?`${list.length} fichier(s) · ${fmtSize(tot)}${orig>tot*1.05?' (au lieu de '+fmtSize(orig)+')':''}`:'';
+    if(opt.onChange)opt.onChange();info.textContent=list.length?`${list.length} fichier(s) · ${fmtSize(tot)}${orig>tot*1.05?' (au lieu de '+fmtSize(orig)+')':''}`:'';
     box.querySelectorAll('.att').forEach(el=>{const a=list[el.dataset.i];el.onclick=ev=>{if(ev.target.dataset.rm!=null)return;openAtt(a,blob=>retouch(a,blob));};
       const im=el.querySelector('img');if(im)attBlob(a).then(b=>{const u=URL.createObjectURL(b);im.onload=()=>URL.revokeObjectURL(u);im.src=u;}).catch(()=>{});});
     box.querySelectorAll('[data-rm]').forEach(bt=>bt.onclick=ev=>{ev.stopPropagation();const a=list[bt.dataset.rm];
       if(!confirm('Retirer « '+a.name+' » ?'))return;list.splice(bt.dataset.rm,1);if(!a.blob)removed.push(a.id);draw();});};
-  const retouch=async(a,blob)=>{const cv=await editPhoto(blob);if(!cv)return;const nb=await cvBlob(cv);const i=list.indexOf(a);if(i<0)return;
+  const retouch=async(a,blob)=>{const cv=await editPhoto(blob);if(!cv)return;const nb=await cvBlob(cv);if(opt.onRetouch)opt.onRetouch(nb);const i=list.indexOf(a);if(i<0)return;
     if(!a.blob)removed.push(a.id);list[i]={...a,id:uid(),type:'image/jpeg',size:nb.size,gz:false,blob:nb};draw();};
   const add=async files=>{if(!files.length)return;
     for(const f of files){
       if(isImgFile(f)){const cv=await editPhoto(f);if(!cv)continue;info.textContent='Compression en cours…';const nb=await cvBlob(cv);
-        list.push({id:uid(),name:(f.name||'photo').replace(/\.[^.]+$/,'')+'.jpg',type:'image/jpeg',origSize:f.size,size:nb.size,gz:false,blob:nb});draw();continue;}
+        list.push({id:uid(),name:(f.name||'photo').replace(/\.[^.]+$/,'')+'.jpg',type:'image/jpeg',origSize:f.size,size:nb.size,gz:false,blob:nb});draw();if(opt.onImage)opt.onImage(nb);continue;}
       if(f.size>25*1048576&&!confirm(`« ${f.name} » fait ${fmtSize(f.size)}. L’ajouter quand même ?`))continue;
       info.textContent='Compression en cours…';list.push(await prepFile(f));}draw();};
   $('dAddImg').onclick=()=>$('dImgF').click();$('dAddDoc').onclick=()=>$('dDocF').click();
   $('dImgF').onchange=async()=>{const f=[...$('dImgF').files];$('dImgF').value='';await add(f);};
   $('dDocF').onchange=async()=>{const f=[...$('dDocF').files];$('dDocF').value='';await add(f);};
   draw();
-  return {async commit(){for(const a of list)if(a.blob){await fPut(a.id,a.blob);delete a.blob;}for(const id of removed)await fDel(id).catch(()=>{});
+  return {lastImage:async()=>{const a=[...list].reverse().find(x=>/^image\//.test(x.type));return a?attBlob(a):null;},hasImage:()=>list.some(x=>/^image\//.test(x.type)),async commit(){for(const a of list)if(a.blob){await fPut(a.id,a.blob);delete a.blob;}for(const id of removed)await fDel(id).catch(()=>{});
       return list.map(({blob,...a})=>a);}};
 }
 async function delAttsOf(e){for(const a of e.attachments||[])await fDel(a.id).catch(()=>{});}
@@ -1082,6 +1112,48 @@ function peRender(){const q=PE.q,W0=Math.max(dist(q[0],q[1]),dist(q[3],q[2])),H0
  ox.putImageData(od,0,0);return out}
 const isImgFile=f=>/^image\/(jpeg|png|webp|heic|heif|bmp)$/i.test(f.type)||(!f.type&&/\.(jpe?g|png|heic)$/i.test(f.name||''));
 const cvBlob=c=>new Promise(r=>c.toBlob(r,'image/jpeg',0.75));
+
+/* ================= Lecture des factures (OCR sur le téléphone) ================= */
+const OCR_JS='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+let OCRW=null,ocrProg=null;
+function loadScript(src){return new Promise((ok,ko)=>{if(window.Tesseract)return ok();const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=()=>ko(new Error('téléchargement du moteur de lecture impossible'));document.head.appendChild(sc);});}
+async function ocrImage(blob,onPct){
+  await loadScript(OCR_JS);if(!window.Tesseract)throw new Error('moteur de lecture non disponible');ocrProg=onPct;
+  if(!OCRW)OCRW=await Tesseract.createWorker('fra+eng',1,{logger:m=>{if(m.status==='recognizing text'&&ocrProg)ocrProg(Math.round(m.progress*100));}});
+  // image en gris, 1600 px max : plus rapide et plus fiable
+  const im=await loadImgEl(blob),k=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');
+  c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.2)';x.drawImage(im,0,0,c.width,c.height);
+  const {data}=await OCRW.recognize(c);return data.text||'';
+}
+function parseReceipt(txt){
+  const lines=String(txt).split(/\r?\n/).map(l=>l.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const N=l=>l.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const amtRe=/(?:^|[^\d])(\d{1,3}(?:[ ,.]\d{3})+|\d+)\s?[.,]\s?(\d{2})(?!\d)/g;
+  const amts=l=>[...l.matchAll(amtRe)].map(m=>Number(m[1].replace(/[ ,.]/g,'')+'.'+m[2])).filter(v=>v>0&&v<100000);
+  let total=null,best=0;
+  lines.forEach((l,i)=>{const L=N(l);
+    if(/SOUS\s*-?\s*TOTAL|SUB\s*-?\s*TOTAL|S\/TOTAL|TOTAL (DES )?(TPS|TVQ|TVH|TAXES?|GST|QST|HST|PST)|TOTAL PARTIEL|ECONOMI|SAVINGS|POINTS|ARTICLES|ITEMS/.test(L))return;
+    let sc=0;
+    if(/\bTOTAL\b|\bMONTANT\b|\bAMOUNT\b|BALANCE|A PAYER|\bDU\b|\bDUE\b|PAYE|PAID|VISA|MASTERCARD|DEBIT|INTERAC/.test(L))sc=1;
+    if(/\bTOTAL\b/.test(L))sc=2;
+    if(/GRAND TOTAL|TOTAL A PAYER|MONTANT DU|AMOUNT DUE|TOTAL DUE|TOTAL TTC|MONTANT TOTAL|TOTAL AMOUNT|NET A PAYER|MONTANT PAYE|AMOUNT PAID|TOTAL PAYE|TOTAL PAID/.test(L))sc=3;
+    if(!sc)return;let v=amts(l);if(!v.length&&lines[i+1])v=amts(lines[i+1]);if(!v.length)return;
+    const val=v[v.length-1];if(sc>best||(sc===best&&val>total)){best=sc;total=val;}});
+  if(total==null){const all=lines.flatMap(amts);if(all.length)total=Math.max(...all);}
+  let supplier='';
+  for(const l of lines.slice(0,8)){const L=N(l),letters=(l.match(/[A-Za-zÀ-ÿ]/g)||[]).length;
+    if(letters<3||letters/l.length<0.5)continue;
+    if(/FACTURE|INVOICE|RECU|RECEIPT|BIENVENUE|WELCOME|MERCI|THANK|TEL|PHONE|WWW|HTTP|@|DATE|HEURE|TIME|CAISSE|CASHIER|TRANSACTION|COPIE|COPY|CLIENT|^\d/.test(L))continue;
+    supplier=l.replace(/[^A-Za-zÀ-ÿ0-9 &'’.\-]/g,'').replace(/\s+/g,' ').trim();if(supplier.length>=3)break;supplier='';}
+  if(supplier===supplier.toUpperCase())supplier=supplier.toLowerCase().replace(/(^|[\s\-'’])([a-zà-ÿ])/g,(m,a,b)=>a+b.toUpperCase());
+  let date='';const T=lines.join(' ');
+  let m=T.match(/\b(20\d{2})[-\/.](\d{1,2})[-\/.](\d{1,2})\b/);
+  if(m)date=`${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
+  else if((m=T.match(/\b(\d{1,2})[-\/.](\d{1,2})[-\/.](20\d{2}|\d{2})\b/))){const a=+m[1],b=+m[2],y=m[3].length===2?2000+ +m[3]:+m[3];
+    if(a>12&&b<=12)date=`${y}-${pad(b)}-${pad(a)}`;else if(b>12&&a<=12)date=`${y}-${pad(a)}-${pad(b)}`;}
+  if(date){const d=new Date(date+'T12:00');if(isNaN(d)||d>new Date()||Date.now()-d>400*86400000)date='';}
+  return {supplier,total,date};
+}
 
 /* ================= Feuille (dialogue) ================= */
 function openSheet(html){closeSheet();const o=document.createElement('div');o.className='overlay';o.id='sheet';
