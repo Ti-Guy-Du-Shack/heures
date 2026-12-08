@@ -325,7 +325,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.11';
+const VERSION='1.12';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -882,7 +882,7 @@ const EXP_EN={km:'Mileage',mat:'Material',repas:'Meals',heb:'Lodging',stat:'Park
 function buildXlsx(title,info,headers,widths,rows,totals,extra){extra=extra||[];
   // rows: tableau de cellules {v,t:'s'|'n'|'d'|'f',s:style}
   const col=i=>String.fromCharCode(65+i),H0=info.length+3; // ligne d'en-tête
-  let r=1,xml='';const row=(cells,ht)=>{xml+=`<row r="${r}"${ht?` ht="${ht}" customHeight="1"`:''}>`+cells.map((c,i)=>{if(c==null)return '';const ref=col(i)+r,st=c.s?` s="${c.s}"`:'';
+  let r=1,xml='';const links=[];const row=(cells,ht)=>{xml+=`<row r="${r}"${ht?` ht="${ht}" customHeight="1"`:''}>`+cells.map((c,i)=>{if(c==null)return '';const ref=col(i)+r,st=c.s?` s="${c.s}"`:'';if(c.link)links.push({ref,target:c.link});
       if(c.t==='n'||c.t==='d')return c.v===''||c.v==null?`<c r="${ref}"${st}/>`:`<c r="${ref}"${st}><v>${c.v}</v></c>`;
       if(c.t==='f')return `<c r="${ref}"${st}><f>${xe(c.v)}</f></c>`;
       return c.v===''||c.v==null?`<c r="${ref}"${st}/>`:`<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${xe(c.v)}</t></is></c>`;}).join('')+'</row>';r++;};
@@ -893,15 +893,15 @@ function buildXlsx(title,info,headers,widths,rows,totals,extra){extra=extra||[];
   const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="${H0}" topLeftCell="A${H0+1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
 <cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols>
-<sheetData>${xml}</sheetData><autoFilter ref="A${H0}:${col(headers.length-1)}${last}"/>
+<sheetData>${xml}</sheetData><autoFilter ref="A${H0}:${col(headers.length-1)}${last}"/>${links.length?'<hyperlinks>'+links.map((l,i)=>`<hyperlink ref="${l.ref}" r:id="rIdL${i+1}"/>`).join('')+'</hyperlinks>':''}
 <pageMargins left="0.5" right="0.5" top="0.75" bottom="0.75" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
   const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts>
-<fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font></fonts>
+<fonts count="4"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><name val="Calibri"/></font><font><u/><sz val="11"/><color rgb="FF0563C1"/><name val="Calibri"/></font></fonts>
 <fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD9D9D9"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFA6A6A6"/></left><right style="thin"><color rgb="FFA6A6A6"/></right><top style="thin"><color rgb="FFA6A6A6"/></top><bottom style="thin"><color rgb="FFA6A6A6"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="14">
+<cellXfs count="15">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
@@ -916,6 +916,7 @@ function buildXlsx(title,info,headers,widths,rows,totals,extra){extra=extra||[];
 <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
 <xf numFmtId="4" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf>
 <xf numFmtId="4" fontId="1" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>
+<xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
 </cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const name=title.slice(0,31);
   return makeZip([
@@ -923,7 +924,8 @@ function buildXlsx(title,info,headers,widths,rows,totals,extra){extra=extra||[];
     ['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
     ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${xe(name)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${xe(name)}'!$A$${H0}:$${col(headers.length-1)}$${last}</definedName></definedNames></workbook>`],
     ['xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
-    ['xl/styles.xml',styles],['xl/worksheets/sheet1.xml',sheet],...extra
+    ['xl/styles.xml',styles],['xl/worksheets/sheet1.xml',sheet],...extra,
+    ...(links.length?[['xl/worksheets/_rels/sheet1.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+links.map((l,i)=>`<Relationship Id="rIdL${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${xe(l.target)}" TargetMode="External"/>`).join('')+'</Relationships>']]:[])
   ],'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 $('rXlsx').onclick=()=>{
@@ -957,7 +959,7 @@ function pdfStr(t){let o='';for(const ch of String(t??'')){let c=ch.charCodeAt(0
   const x=String.fromCharCode(c);o+=x==='('||x===')'||x==='\\'?'\\'+x:x;}return o;}
 function textW(t,size){let w=0;for(const ch of String(t)){w+=/[il.,:;'|!\s]/.test(ch)?0.28:/[mwMW@]/.test(ch)?0.85:/[A-Z0-9#$%&]/.test(ch)?0.65:0.52;}return w*size;}
 function fit(t,w,size){t=String(t??'');if(textW(t,size)<=w)return t;while(t.length&&textW(t+'…',size)>w)t=t.slice(0,-1);return t+'…';}
-function makePdf({title,info,headers,widths,aligns,rows,totals}){
+function makePdf({title,info,headers,widths,aligns,rows,totals,annex}){
   const W=792,H=612,M=30,rh=13,pages=[];let ops=[],y=0,pn=0;
   const txt=(x,yy,t,sz,b)=>ops.push(`BT /${b?'F2':'F1'} ${sz} Tf ${x.toFixed(1)} ${yy.toFixed(1)} Td (${pdfStr(t)}) Tj ET`);
   const cell=(t,i,yy,sz,b)=>{let x=M+widths.slice(0,i).reduce((a,c)=>a+c,0);const w=widths[i]-6,f=fit(t,w,sz);
@@ -968,19 +970,31 @@ function makePdf({title,info,headers,widths,aligns,rows,totals}){
   newPage();
   rows.forEach((r,k)=>{if(y<M+30)newPage();if(k%2)ops.push('0.96 g',`${M} ${y-4} ${W-2*M} ${rh} re f`,'0 g');r.forEach((c,i)=>cell(c,i,y,7.5));y-=rh;});
   y-=6;(totals||[]).forEach(r=>{if(y<M+30)newPage();ops.push('0.85 g',`${M} ${y-4} ${W-2*M} ${rh} re f`,'0 g');r.forEach((c,i)=>cell(c,i,y,8,1));y-=rh+2;});
-  pages.push(ops);
+  pages.push(ops);const pimg=pages.map(()=>null);
+  (annex||[]).forEach(a=>{ops=[];y=H-M-14;txt(M,y,a.title,13,1);y-=15;if(a.sub){txt(M,y,fit(a.sub,W-2*M,9),9);y-=12;}
+    ops.push('0.6 G 0.5 w',`${M} ${y-2} m ${W-M} ${y-2} l S`,'0 G');
+    if(a.img){const bw=W-2*M,bh=y-10-(M+14),k=Math.min(bw/a.img.w,bh/a.img.h),w=a.img.w*k,h=a.img.h*k,x=M+(bw-w)/2,yy=M+14+(bh-h);
+      ops.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${yy.toFixed(2)} cm /Im0 Do Q`,'0.7 G 0.5 w',`${x.toFixed(2)} ${yy.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S`,'0 G');}
+    else (a.note||[]).forEach(l=>{y-=16;txt(M,y,l,11);});
+    pages.push(ops);pimg.push(a.img||null);});
   const objs=[],add=o=>{objs.push(o);return objs.length;};
   add('<< /Type /Catalog /Pages 2 0 R >>');add('');add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
   const kids=[],gen=new Date().toLocaleDateString('fr-CA');
   pages.forEach((o,i)=>{o.push(`BT /F1 7 Tf ${M} 16 Td (${pdfStr('Généré le '+gen+' · Mes heures')}) Tj ET`,`BT /F1 7 Tf ${W-M-50} 16 Td (${pdfStr('Page '+(i+1)+' / '+pages.length)}) Tj ET`);
     const c=o.join('\n'),cs=add(`<< /Length ${c.length} >>\nstream\n${c}\nendstream`);
-    kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${cs} 0 R >>`));});
+    const im=pimg[i]?add(`<< /Type /XObject /Subtype /Image /Width ${pimg[i].w} /Height ${pimg[i].h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pimg[i].data.length} >>\nstream\n${pimg[i].data}\nendstream`):0;
+    kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${im?` /XObject << /Im0 ${im} 0 R >>`:''} >> /Contents ${cs} 0 R >>`));});
   objs[1]=`<< /Type /Pages /Kids [${kids.map(k=>k+' 0 R').join(' ')}] /Count ${kids.length} >>`;
   let out='%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';const offs=[];objs.forEach((o,i)=>{offs.push(out.length);out+=`${i+1} 0 obj\n${o}\nendobj\n`;});
   const xr=out.length;out+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+offs.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size ${objs.length+1} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF`;
   const u=new Uint8Array(out.length);for(let i=0;i<out.length;i++)u[i]=out.charCodeAt(i)&255;return new Blob([u],{type:'application/pdf'});
 }
+
+async function jpegForPdf(blob){const im=await loadImgEl(blob),k=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');
+  c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',0.8)),u=new Uint8Array(await b.arrayBuffer());let d='';for(let i=0;i<u.length;i+=32768)d+=String.fromCharCode.apply(null,u.subarray(i,i+32768));
+  return {data:d,w:c.width,h:c.height};}
 
 /* ================= Rapport de dépenses (pour la comptable) ================= */
 const EXP_PLAIN=k=>String(EXP_TYPES[k]||'Autre').replace(/^[^A-Za-zÀ-ÿ]+/,'');
@@ -997,8 +1011,9 @@ function expenseReport(){
   <div class="row"><div><label>Trier par</label><select id="xS"><option value="date_asc">Date (ancien → récent)</option><option value="date_desc">Date (récent → ancien)</option><option value="supplier">Fournisseur</option><option value="type">Catégorie</option><option value="amount">Montant</option></select></div>
   <div><label>Séparateur CSV</label><select id="xSep"><option value=";">; (Excel français)</option><option value=",">, (standard)</option></select></div></div>
   <div class="card" style="background:var(--bg);margin-top:12px"><div id="xSum" class="muted"></div></div>
+  <label style="display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--ink);font-size:15px"><input type="checkbox" id="xImg" checked style="width:auto"> Inclure les photos des reçus dans le PDF (une page par pièce)</label>
   <div class="btns"><button class="ok" id="xXl">📊 Excel</button><button id="xPdf">📄 PDF</button></div>
-  <div class="btns"><button class="sec" id="xCsv">🧾 CSV</button><button class="sec" id="xZip">🗂 ZIP (Excel + CSV + reçus)</button></div>
+  <div class="btns"><button class="sec" id="xCsv">🧾 CSV</button><button class="sec" id="xZip">🗂 ZIP (Excel + CSV + PDF + reçus)</button></div>
   <div class="btns"><button class="sec" id="xX">Fermer</button></div>`);
   $('xSep').value=S.settings.csvSep||';';
   const types=()=>[...$('xTy').querySelectorAll('.chip.on')].map(b=>b.dataset.t);
@@ -1019,38 +1034,51 @@ function expenseReport(){
   const fileBase=()=>`Depenses_${$('xF').value||'debut'}_${$('xT').value||'fin'}`;
   const attName=(e,a,i)=>{const ext=(a.name.match(/\.[A-Za-z0-9]{1,5}$/)||[''])[0]||(/pdf/.test(a.type)?'.pdf':/jpeg/.test(a.type)?'.jpg':'');
     return `recus/${e.date}_${(e.supplier||EXP_PLAIN(e.type)).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,30)}_${(Number(e.amount)||0).toFixed(2)}${(e.attachments||[]).length>1?'_'+(i+1):''}${ext}`;};
-  const rowsOf=es=>es.map(e=>{const p=project(e.projectId),c=p?client(p.clientId):null,g=Number(e.gst)||0,q=Number(e.qst)||0,t=Number(e.amount)||0,hasTax=g||q;
+  const rowsOf=es=>{let n=0;return es.map(e=>{const p=project(e.projectId),c=p?client(p.clientId):null,g=Number(e.gst)||0,q=Number(e.qst)||0,t=Number(e.amount)||0,hasTax=g||q;
     return {date:e.date,sup:e.type==='km'?'':(e.supplier||''),desc:[e.type==='km'?`${e.qty} km${Number(e.unit)?' × '+e.unit+' $/km':''}`:'',e.desc].filter(Boolean).join(' – '),
       cat:EXP_PLAIN(e.type),gl:(S.settings.gl||{})[e.type]||'',proj:p?(p.number?p.number+' – ':'')+p.name:'',cli:c?c.name:'',
       pre:Math.round((t-g-q)*100)/100,gst:g,qst:q,tot:t,cur:curOf(e),inv:e.invoiceNo||'',
-      att:(e.attachments||[]).map((a,i)=>attName(e,a,i).replace('recus/','')).join(', ')};});
-  const HEAD=['Date','Fournisseur','Description','Catégorie','Compte','Projet','Client','Avant taxes','TPS/TVH','TVQ','Total','Devise','Refacturé (n° facture)','Reçu(s)'];
+      ref:(e.attachments||[]).length?'R'+(++n):'',e,files:(e.attachments||[]).map((a,i)=>({a,path:attName(e,a,i)})),
+      att:(e.attachments||[]).map((a,i)=>attName(e,a,i).replace('recus/','')).join(', ')};});};
+  const HEAD=['Pièce','Date','Fournisseur','Description','Catégorie','Compte','Projet','Client','Avant taxes','TPS/TVH','TVQ','Total','Devise','Refacturé (n° facture)','Fichier(s) du reçu'];
   const crit=()=>[`Période : ${$('xF').value||'…'} au ${$('xT').value||'…'}   |   ${S.settings.name||''}`,
     `Projet : ${$('xP').selectedOptions[0].textContent}   |   Catégories : ${types().length===Object.keys(EXP_TYPES).length?'toutes':types().map(EXP_PLAIN).join(', ')}   |   Refacturation : ${$('xB').selectedOptions[0].textContent}${$('xC').value?'   |   Devise : '+$('xC').value:''}`];
   const curTotals=rs=>{const m={};rs.forEach(r=>{const o=m[r.cur]=m[r.cur]||{pre:0,gst:0,qst:0,tot:0};o.pre+=Number(r.pre)||0;o.gst+=Number(r.gst)||0;o.qst+=Number(r.qst)||0;o.tot+=r.tot;});return m;};
   const xlsx=(rs)=>{const n=v=>v===''?{v:'',s:8}:{v:(Math.round(v*100)/100).toFixed(2),t:'n',s:12};
-    const rows=rs.map(r=>[{v:xSerial(r.date),t:'d',s:2},{v:r.sup,s:6},{v:r.desc,s:6},{v:r.cat,s:6},{v:r.gl,s:10},{v:r.proj,s:6},{v:r.cli,s:6},n(r.pre),n(r.gst),n(r.qst),n(r.tot),{v:r.cur,s:10},{v:r.inv,s:10},{v:r.att,s:6}]);
+    const rows=rs.map(r=>[r.ref?{v:r.ref,s:14,link:r.files[0].path}:{v:'',s:10},{v:xSerial(r.date),t:'d',s:2},{v:r.sup,s:6},{v:r.desc,s:6},{v:r.cat,s:6},{v:r.gl,s:10},{v:r.proj,s:6},{v:r.cli,s:6},n(r.pre),n(r.gst),n(r.qst),n(r.tot),{v:r.cur,s:10},{v:r.inv,s:10},{v:r.att,s:6}]);
     const T=curTotals(rs);
-    return buildXlsx('Rapport de dépenses',crit(),HEAD,[11,24,36,16,10,24,18,12,10,10,12,8,14,36],rows,
-      ()=>Object.keys(T).sort().map(c=>[{v:'Total '+c,s:9},{v:'',s:9},{v:'',s:9},{v:'',s:9},{v:'',s:9},{v:'',s:9},{v:'',s:9},
+    return buildXlsx('Rapport de dépenses',crit(),HEAD,[8,11,24,36,16,10,24,18,12,10,10,12,8,14,40],rows,
+      ()=>Object.keys(T).sort().map(c=>[{v:'',s:9},{v:'Total '+c,s:9},{v:'',s:9},{v:'',s:9},{v:'',s:9},{v:'',s:9},{v:'',s:9},{v:'',s:9},
         {v:T[c].pre.toFixed(2),t:'n',s:13},{v:T[c].gst.toFixed(2),t:'n',s:13},{v:T[c].qst.toFixed(2),t:'n',s:13},{v:T[c].tot.toFixed(2),t:'n',s:13},{v:c,s:9},{v:'',s:9},{v:'',s:9}]));};
   const csv=rs=>{const sep=$('xSep').value,dec=sep===';'?',':'.',q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',num=v=>v===''?'':(Math.round(v*100)/100).toFixed(2).replace('.',dec);
-    return '﻿'+[HEAD.map(q).join(sep),...rs.map(r=>[q(r.date),q(r.sup),q(r.desc),q(r.cat),q(r.gl),q(r.proj),q(r.cli),num(r.pre),num(r.gst),num(r.qst),num(r.tot),q(r.cur),q(r.inv),q(r.att)].join(sep))].join('\r\n');};
+    return '﻿'+[HEAD.map(q).join(sep),...rs.map(r=>[q(r.ref),q(r.date),q(r.sup),q(r.desc),q(r.cat),q(r.gl),q(r.proj),q(r.cli),num(r.pre),num(r.gst),num(r.qst),num(r.tot),q(r.cur),q(r.inv),q(r.att)].join(sep))].join('\r\n');};
   const need=()=>{const es=list();if(!es.length){toast('Aucune dépense pour ces critères');return null;}return es;};
   $('xXl').onclick=()=>{const es=need();if(!es)return;const b=xlsx(rowsOf(es));shareFile(b,fileBase()+'.xlsx',b.type);};
   $('xCsv').onclick=()=>{const es=need();if(!es)return;shareFile(csv(rowsOf(es)),fileBase()+'.csv','text/csv');};
-  $('xPdf').onclick=()=>{const es=need();if(!es)return;const rs=rowsOf(es),T=curTotals(rs),mf=v=>v===''?'':(Math.round(v*100)/100).toLocaleString('fr-CA',{minimumFractionDigits:2,maximumFractionDigits:2}).replace(/[\u202f\u00a0]/g,' ');
-    const b=makePdf({title:'Rapport de dépenses',info:crit(),headers:['Date','Fournisseur','Description','Catégorie','Projet','Avant taxes','TPS/TVH','TVQ','Total','Dev.','Reçu'],
-      widths:[56,100,136,70,96,58,50,50,58,30,28],aligns:['l','l','l','l','l','r','r','r','r','l','l'],
-      rows:rs.map(r=>[r.date,r.sup,r.desc,r.cat,r.proj,mf(r.pre),mf(r.gst),mf(r.qst),mf(r.tot),r.cur,r.att?'✓':'']).map(r=>{r[10]=r[10]?'oui':'';return r;}),
-      totals:Object.keys(T).sort().map(c=>['Total '+c,'','','','',mf(T[c].pre),mf(T[c].gst),mf(T[c].qst),mf(T[c].tot),c,''])});
-    shareFile(b,fileBase()+'.pdf','application/pdf');};
+  const mf=v=>v===''?'':(Math.round(v*100)/100).toLocaleString('fr-CA',{minimumFractionDigits:2,maximumFractionDigits:2}).replace(/[  ]/g,' ');
+  const pdf=async(rs,withImg,onP)=>{const T=curTotals(rs),annex=[];
+    if(withImg){const all=rs.flatMap(r=>r.files.map((f,i)=>({r,f,i})));let k=0;
+      for(const {r,f,i} of all){onP&&onP(++k,all.length);const n=r.files.length;
+        const title=`${r.ref}${n>1?` (${i+1}/${n})`:''} — ${r.date} · ${r.sup||r.cat} · ${mf(r.tot)} ${r.cur}`;
+        const sub=[r.cat,r.proj||'Sans projet',r.desc].filter(Boolean).join(' · ');
+        try{const b=await attBlob(f.a);
+          if(/^image\//.test(f.a.type))annex.push({title,sub,img:await jpegForPdf(b)});
+          else annex.push({title,sub,note:['Document joint : '+f.a.name,'Ce document n’est pas une image : il est inclus dans le ZIP sous le nom','« '+f.path+' ».']});
+        }catch(_){annex.push({title,sub,note:['Reçu introuvable sur ce téléphone : '+f.a.name]});}}}
+    return makePdf({title:'Rapport de dépenses',info:[...crit(),withImg&&annex.length?`Les reçus suivent le tableau, une page par pièce (R1, R2…).`:''].filter(Boolean),
+      headers:['Pièce','Date','Fournisseur','Description','Catégorie','Projet','Avant taxes','TPS/TVH','TVQ','Total','Dev.'],
+      widths:[30,54,96,150,68,92,58,48,48,58,30],aligns:['l','l','l','l','l','l','r','r','r','r','l'],
+      rows:rs.map(r=>[r.ref,r.date,r.sup,r.desc,r.cat,r.proj,mf(r.pre),mf(r.gst),mf(r.qst),mf(r.tot),r.cur]),
+      totals:Object.keys(T).sort().map(c=>['','Total '+c,'','','','',mf(T[c].pre),mf(T[c].gst),mf(T[c].qst),mf(T[c].tot),c]),annex});};
+  $('xPdf').onclick=async()=>{const es=need();if(!es)return;const bt=$('xPdf');bt.disabled=true;
+    try{const b=await pdf(rowsOf(es),$('xImg').checked,(k,n)=>{bt.textContent=`Reçus ${k}/${n}…`;});await shareFile(b,fileBase()+'.pdf','application/pdf');}
+    catch(err){alert('Erreur PDF : '+err.message);}finally{bt.disabled=false;bt.textContent='📄 PDF';}};
   $('xZip').onclick=async()=>{const es=need();if(!es)return;const bt=$('xZip');bt.disabled=true;bt.textContent='Préparation…';
     try{const rs=rowsOf(es),files=[];const xb=new Uint8Array(await xlsx(rs).arrayBuffer());
-      files.push([fileBase()+'.xlsx',xb],[fileBase()+'.csv',csv(rs)]);let miss=0;
+      files.push([fileBase()+'.xlsx',xb],[fileBase()+'.csv',csv(rs)],[fileBase()+'.pdf',new Uint8Array(await (await pdf(rs,false)).arrayBuffer())]);let miss=0;
       for(const e of es)for(const [i,a] of (e.attachments||[]).entries()){try{files.push([attName(e,a,i),new Uint8Array(await (await attBlob(a)).arrayBuffer())]);}catch(_){miss++;}}
       const z=makeZip(files,'application/zip');if(miss)toast(miss+' reçu(s) introuvable(s)');await shareFile(z,fileBase()+'.zip','application/zip');
-    }finally{bt.disabled=false;bt.textContent='🗂 ZIP (Excel + CSV + reçus)';}};
+    }finally{bt.disabled=false;bt.textContent='🗂 ZIP (Excel + CSV + PDF + reçus)';}};
 }
 $('rExpRep').onclick=()=>expenseReport();
 
