@@ -325,7 +325,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.12';
+const VERSION='1.13';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -859,7 +859,7 @@ $('rCsv').onclick=()=>{
     lines.push([e.date,x?plain(EXP_TYPES[e.type]):'Heures',client(p.clientId)?.name,p.name,p.number,p.po,x?'':e.start,x?'':e.end,x?'':(e.pauseMin||0),
       x?'':num(entryHours(e)),x&&e.type==='km'?num(Number(e.qty)||0):'',x?(e.type==='km'?num(Number(e.unit)||0):''):num(rateOf(e)),num(amount(e)),curOf(e),e.desc,e.invoiceNo,(e.attachments||[]).map(a=>a.name).join(', '),x?e.supplier||'':'']
       .map((v,i)=>[8,9,10,11,12].includes(i)?v:q(v)).join(';'));});
-  shareFile('﻿'+lines.join('\r\n'),`heures-depenses_${$('rFrom').value||'debut'}_${$('rTo').value||'fin'}.csv`,'text/csv');
+  shareFile('﻿'+lines.join('\r\n'),`heures-depenses_${$('rFrom').value||'debut'}_${$('rTo').value||'fin'}.csv`,'text/csv',{subject:`Heures et dépenses – ${$('rFrom').value||'…'} au ${$('rTo').value||'…'}${me()}`,body:`Bonjour,\n\nVoici le détail de mes heures et dépenses du ${$('rFrom').value||'…'} au ${$('rTo').value||'…'}.`+signoff()});
 };
 
 /* ================= Rapport Excel « Invoiceable hours » ================= */
@@ -950,7 +950,8 @@ $('rXlsx').onclick=()=>{
      `Period: ${f||'…'} to ${t||'…'}   |   Consultant: ${S.settings.name||''}   |   Currency: ${cur}`],
     ['Week','Date','Time (HRS)','Subject','KM','Mecaer Code','Comments'],[9,12,12,55,9,15,50],rows,
     (a,b)=>[{v:'Total',s:9},{v:'',s:9},{v:`SUM(C${a}:C${b})`,t:'f',s:5},{v:'',s:9},{v:`SUM(E${a}:E${b})`,t:'f',s:11},{v:'',s:9},{v:'',s:9}]);
-  shareFile(blob,`Invoiceable_hours_${(p.number||p.name).replace(/[^\w-]+/g,'_')}_${f||'debut'}_${t||'fin'}.xlsx`,blob.type);
+  const hrs=rows.reduce((x,r)=>x+(Number(r[2].v)||0),0);
+  shareFile(blob,`Invoiceable_hours_${(p.number||p.name).replace(/[^\w-]+/g,'_')}_${f||'debut'}_${t||'fin'}.xlsx`,blob.type,{subject:`Invoiceable hours – ${p.number?p.number+' ':''}${p.name} – ${f||'…'} to ${t||'…'}${me()}`,body:`Hello,\n\nPlease find attached my invoiceable hours for ${p.number?p.number+' – ':''}${p.name}, from ${f||'…'} to ${t||'…'} (${hrs.toFixed(2)} h).`+signEn()});
 };
 
 /* ================= PDF simple (tableau) ================= */
@@ -1032,6 +1033,8 @@ function expenseReport(){
     $('xF').value=r[0];$('xT').value=r[1];sum();});
   sum();$('xX').onclick=closeSheet;
   const fileBase=()=>`Depenses_${$('xF').value||'debut'}_${$('xT').value||'fin'}`;
+  const mail=(es,what)=>{const per=`${$('xF').value||'…'} au ${$('xT').value||'…'}`,att=es.filter(e=>(e.attachments||[]).length).length;
+    return {subject:`Rapport de dépenses – ${per}${me()}`,body:`Bonjour,\n\nVoici mon rapport de dépenses du ${per} (${what}) : ${es.length} dépense(s), total ${fmtCur(sumCur(es)).replace(/[\u202f\u00a0]/g,' ')}${att?`, ${att} avec reçu`:''}.`+signoff()};};
   const attName=(e,a,i)=>{const ext=(a.name.match(/\.[A-Za-z0-9]{1,5}$/)||[''])[0]||(/pdf/.test(a.type)?'.pdf':/jpeg/.test(a.type)?'.jpg':'');
     return `recus/${e.date}_${(e.supplier||EXP_PLAIN(e.type)).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,30)}_${(Number(e.amount)||0).toFixed(2)}${(e.attachments||[]).length>1?'_'+(i+1):''}${ext}`;};
   const rowsOf=es=>{let n=0;return es.map(e=>{const p=project(e.projectId),c=p?client(p.clientId):null,g=Number(e.gst)||0,q=Number(e.qst)||0,t=Number(e.amount)||0,hasTax=g||q;
@@ -1053,8 +1056,8 @@ function expenseReport(){
   const csv=rs=>{const sep=$('xSep').value,dec=sep===';'?',':'.',q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',num=v=>v===''?'':(Math.round(v*100)/100).toFixed(2).replace('.',dec);
     return '﻿'+[HEAD.map(q).join(sep),...rs.map(r=>[q(r.ref),q(r.date),q(r.sup),q(r.desc),q(r.cat),q(r.gl),q(r.proj),q(r.cli),num(r.pre),num(r.gst),num(r.qst),num(r.tot),q(r.cur),q(r.inv),q(r.att)].join(sep))].join('\r\n');};
   const need=()=>{const es=list();if(!es.length){toast('Aucune dépense pour ces critères');return null;}return es;};
-  $('xXl').onclick=()=>{const es=need();if(!es)return;const b=xlsx(rowsOf(es));shareFile(b,fileBase()+'.xlsx',b.type);};
-  $('xCsv').onclick=()=>{const es=need();if(!es)return;shareFile(csv(rowsOf(es)),fileBase()+'.csv','text/csv');};
+  $('xXl').onclick=()=>{const es=need();if(!es)return;const b=xlsx(rowsOf(es));shareFile(b,fileBase()+'.xlsx',b.type,mail(es,'Excel'));};
+  $('xCsv').onclick=()=>{const es=need();if(!es)return;shareFile(csv(rowsOf(es)),fileBase()+'.csv','text/csv',mail(es,'CSV'));};
   const mf=v=>v===''?'':(Math.round(v*100)/100).toLocaleString('fr-CA',{minimumFractionDigits:2,maximumFractionDigits:2}).replace(/[  ]/g,' ');
   const pdf=async(rs,withImg,onP)=>{const T=curTotals(rs),annex=[];
     if(withImg){const all=rs.flatMap(r=>r.files.map((f,i)=>({r,f,i})));let k=0;
@@ -1071,13 +1074,13 @@ function expenseReport(){
       rows:rs.map(r=>[r.ref,r.date,r.sup,r.desc,r.cat,r.proj,mf(r.pre),mf(r.gst),mf(r.qst),mf(r.tot),r.cur]),
       totals:Object.keys(T).sort().map(c=>['','Total '+c,'','','','',mf(T[c].pre),mf(T[c].gst),mf(T[c].qst),mf(T[c].tot),c]),annex});};
   $('xPdf').onclick=async()=>{const es=need();if(!es)return;const bt=$('xPdf');bt.disabled=true;
-    try{const b=await pdf(rowsOf(es),$('xImg').checked,(k,n)=>{bt.textContent=`Reçus ${k}/${n}…`;});await shareFile(b,fileBase()+'.pdf','application/pdf');}
+    try{const b=await pdf(rowsOf(es),$('xImg').checked,(k,n)=>{bt.textContent=`Reçus ${k}/${n}…`;});await shareFile(b,fileBase()+'.pdf','application/pdf',mail(es,$('xImg').checked?'PDF avec les reçus':'PDF'));}
     catch(err){alert('Erreur PDF : '+err.message);}finally{bt.disabled=false;bt.textContent='📄 PDF';}};
   $('xZip').onclick=async()=>{const es=need();if(!es)return;const bt=$('xZip');bt.disabled=true;bt.textContent='Préparation…';
     try{const rs=rowsOf(es),files=[];const xb=new Uint8Array(await xlsx(rs).arrayBuffer());
       files.push([fileBase()+'.xlsx',xb],[fileBase()+'.csv',csv(rs)],[fileBase()+'.pdf',new Uint8Array(await (await pdf(rs,false)).arrayBuffer())]);let miss=0;
       for(const e of es)for(const [i,a] of (e.attachments||[]).entries()){try{files.push([attName(e,a,i),new Uint8Array(await (await attBlob(a)).arrayBuffer())]);}catch(_){miss++;}}
-      const z=makeZip(files,'application/zip');if(miss)toast(miss+' reçu(s) introuvable(s)');await shareFile(z,fileBase()+'.zip','application/zip');
+      const z=makeZip(files,'application/zip');if(miss)toast(miss+' reçu(s) introuvable(s)');await shareFile(z,fileBase()+'.zip','application/zip',mail(es,'Excel, CSV, PDF et reçus dans le ZIP'));
     }finally{bt.disabled=false;bt.textContent='🗂 ZIP (Excel + CSV + PDF + reçus)';}};
 }
 $('rExpRep').onclick=()=>expenseReport();
@@ -1104,9 +1107,14 @@ function rSettings(){
 }
 $('sGlSave').onclick=()=>{const g={};Object.keys(EXP_TYPES).forEach(k=>{const v=$('gl_'+k).value.trim();if(v)g[k]=v;});S.settings.gl=g;save();toast('Comptes enregistrés');};
 $('sSave').onclick=()=>{S.settings.name=$('sName').value.trim();S.settings.nextInv=$('sNextInv').value.trim();S.settings.round=$('sRound').value;S.settings.kmRate=$('sKm').value;save();toast('Enregistré');};
-async function shareFile(text,name,type){
-  const file=new File([text],name,{type});
-  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return true;}catch(e){if(e.name==='AbortError')return false;}}
+const me=()=>S.settings.name?' – '+S.settings.name:'';
+const signoff=()=>'\n\nMerci,\n'+(S.settings.name||'');
+const signEn=()=>'\n\nThank you,\n'+(S.settings.name||'');
+// meta.subject = objet du courriel, meta.body = texte du courriel (préremplis quand on choisit Mail)
+async function shareFile(text,name,type,meta){
+  const file=new File([text],name,{type});const d={files:[file],title:meta?.subject||name};if(meta?.body)d.text=meta.body;
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share(d);return true;}catch(e){if(e.name==='AbortError')return false;
+    try{await navigator.share({files:[file],title:d.title});return true;}catch(e2){if(e2.name==='AbortError')return false;}}}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);return true;
 }
@@ -1116,7 +1124,7 @@ $('sExport').onclick=async()=>{
   for(const a of atts){try{const b=await fGet(a.id);if(b)files[a.id]=await blobToB64(b);else miss++;}catch(e){miss++;}}
   if(miss&&!confirm(miss+' pièce(s) jointe(s) introuvable(s). Continuer la sauvegarde ?'))return;
   const data={app:'mes-heures',version:2,exported:new Date().toISOString(),data:{...S,lastBackup:null},files};
-  const ok=await shareFile(JSON.stringify(data),`mes-heures-sauvegarde-${today()}.json`,'application/json');
+  const ok=await shareFile(JSON.stringify(data),`mes-heures-sauvegarde-${today()}.json`,'application/json',{subject:`Sauvegarde Mes heures – ${today()}`});
   if(ok){S.lastBackup=Date.now();save();rSettings();}
 };
 $('sImport').onclick=()=>$('sFile').click();
