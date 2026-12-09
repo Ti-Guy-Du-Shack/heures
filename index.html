@@ -325,7 +325,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.13';
+const VERSION='1.14';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -371,7 +371,7 @@ function rateOf(e){if(e.rate!==''&&e.rate!=null)return Number(e.rate)||0;return 
 const amount=e=>isExp(e)?(Number(e.amount)||0):entryHours(e)*rateOf(e);
 const expTotal=es=>es.filter(isExp).reduce((s,e)=>s+amount(e),0);
 function projLabel(p){if(!p)return 'Sans projet';const c=client(p.clientId);return (p.number?p.number+' · ':'')+p.name+(c?' — '+c.name:'');}
-function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2200);}
+function toast(m,ms){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),ms||2200);}
 
 /* ================= NIP / verrou ================= */
 async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
@@ -1113,6 +1113,8 @@ const signEn=()=>'\n\nThank you,\n'+(S.settings.name||'');
 // meta.subject = objet du courriel, meta.body = texte du courriel (préremplis quand on choisit Mail)
 async function shareFile(text,name,type,meta){
   const file=new File([text],name,{type});const d={files:[file],title:meta?.subject||name};if(meta?.body)d.text=meta.body;
+  // Mail sur iPhone ignore l'objet quand on partage un fichier : on le copie pour qu'il suffise de le coller
+  if(meta?.subject&&navigator.clipboard){try{await navigator.clipboard.writeText(meta.subject);toast('📋 Objet copié : dans Mail, touche « Objet » puis « Coller »',5000);}catch(_){}}
   if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share(d);return true;}catch(e){if(e.name==='AbortError')return false;
     try{await navigator.share({files:[file],title:d.title});return true;}catch(e2){if(e2.name==='AbortError')return false;}}}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();
