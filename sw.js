@@ -1,4 +1,4 @@
-const CACHE = 'heures-v16';
+const CACHE = 'heures-v17';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

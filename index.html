@@ -325,7 +325,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.15';
+const VERSION='1.16';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -650,7 +650,7 @@ function editExpense(e,isNew){
   <div class="btns hidden" id="dOcrW"><button class="sec" id="dOcrB">🔍 Lire la facture</button></div>
   <div class="ocr" id="dOcr"></div>
   <input type="file" id="dImgF" accept="image/*" multiple class="hidden"><input type="file" id="dDocF" multiple class="hidden">
-  <div id="dSupW"><label>Fournisseur</label><input id="dF" value="${esc(e.supplier||'')}" placeholder="Ex. : Canadian Tire, Esso, Hôtel…"></div>
+  <div id="dSupW"><label>Fournisseur</label><input id="dF" value="${esc(e.supplier||'')}" placeholder="Ex. : Canadian Tire, Esso, Hôtel…" autocomplete="off" autocorrect="off"><div class="chips" id="dFs"></div></div>
   <div id="dKm" class="row"><div><label>Kilomètres</label><input type="number" inputmode="decimal" step="0.1" min="0" id="dQ" value="${esc(e.qty)}"></div>
   <div><label>Taux $/km (facultatif)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dU" value="${esc(e.unit)}"></div></div>
   <div id="dTaxW"><label>Taxes</label><select id="dTx"><option value="qc">Québec : TPS 5 % + TVQ 9,975 %</option><option value="none">Aucune taxe</option><option value="man">Montants de taxes entrés à la main</option></select></div>
@@ -695,6 +695,20 @@ function editExpense(e,isNew){
   $('dA').oninput=()=>{if(!isKm())recalc('tot');};
   const taxEdit=()=>{if($('dTx').value==='qc')$('dTx').value='man';recalc('tax');};$('dG').oninput=taxEdit;$('dQs').oninput=taxEdit;
   $('dTx').onchange=()=>recalc('mode');
+  /* ---- fournisseurs déjà utilisés : suggestions pendant la frappe ---- */
+  const nrm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+  const known=(()=>{const m=new Map();S.entries.filter(x=>isExp(x)&&x.supplier&&x.id!==e.id).sort((a,b)=>(b.date+(b.created||0)).localeCompare(a.date+(a.created||0)))
+    .forEach(x=>{const k=nrm(x.supplier);const o=m.get(k);if(o){o.n++;if(/[A-ZÀ-Ý]/.test(x.supplier)&&!/[A-ZÀ-Ý]/.test(o.name))o.name=x.supplier;}else m.set(k,{name:x.supplier,type:x.type,n:1,taxMode:x.taxMode,last:x.date});});return [...m.values()];})();
+  const sugg=()=>{const q=nrm($('dF').value),box=$('dFs');if(!box)return;
+    let l=q?known.filter(k=>nrm(k.name).includes(q)&&nrm(k.name)!==q).sort((a,b)=>(nrm(b.name).startsWith(q)-nrm(a.name).startsWith(q))||b.n-a.n)
+      :(document.activeElement===$('dF')?[...known].sort((a,b)=>b.last.localeCompare(a.last)):[]);
+    box.innerHTML=l.slice(0,6).map((k,i)=>`<button type="button" class="chip" data-i="${known.indexOf(k)}">${esc(k.name)}</button>`).join('');
+    box.querySelectorAll('[data-i]').forEach(b=>b.addEventListener('pointerdown',ev=>{ev.preventDefault();const k=known[b.dataset.i];
+      $('dF').value=k.name;box.innerHTML='';
+      if(isNew&&k.type&&k.type!=='km'&&k.type!==$('dT').value){const c=$('dTc').querySelector(`[data-t="${k.type}"]`);if(c)c.click();}
+      if(isNew&&k.taxMode&&k.taxMode!==$('dTx').value){$('dTx').value=k.taxMode;recalc('mode');}
+      flash($('dF'));}));};
+  $('dF').oninput=sugg;$('dF').onfocus=sugg;$('dF').onblur=()=>setTimeout(()=>{const b=$('dFs');if(b)b.innerHTML='';},150);
   upd();recalc('init');
   /* ---- lecture de la facture (OCR) ---- */
   const readInvoice=async(blob,force)=>{if(!blob)return;const st=$('dOcr');
