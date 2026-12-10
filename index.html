@@ -276,7 +276,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <h2>Écran verrouillé</h2>
       <p class="muted">Pendant qu’un chrono tourne, une notification reste sur l’écran verrouillé : projet, heure de début, pauses. Elle change quand tu mets en pause et disparaît à l’arrêt.</p>
       <p class="muted" id="sNotifSt"></p>
-      <div class="btns"><button class="sec" id="sNotif">Activer</button></div>
+      <div class="btns"><button class="sec" id="sNotif">Activer</button><button class="sec" id="sNotifT">Tester</button></div>
+      <pre class="muted" id="sNotifDiag" style="white-space:pre-wrap;font-size:12px;margin:8px 0 0"></pre>
     </div>
     <div class="card">
       <h2>Comptes comptables (facultatif)</h2>
@@ -331,7 +332,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.18';
+const VERSION='1.19';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -498,7 +499,7 @@ function syncLockNotif(){notifBusy=(notifBusy||Promise.resolve()).then(async()=>
     const body=t.pausedAt?`En pause depuis ${hm(new Date(t.pausedAt))} · ${fmtClock(timerElapsed(t)).slice(0,-3)} travaillées`
       :`Démarré à ${hm(new Date(t.startTs))}${t.pausedMs?' · pauses '+Math.round(t.pausedMs/60000)+' min':''}${t.desc?' · '+t.desc:''}`;
     await reg.showNotification(title,{tag,body,data:{sig},silent:true,icon:'icon-192.png',badge:'icon-192.png',timestamp:t.pausedAt||t.startTs});}
-}catch(_){}});return notifBusy;}
+}catch(err){window._notifErr=String(err&&err.message||err);}});return notifBusy;}
 
 /* ---- écran En cours ---- */
 $('hExp').onclick=()=>newExpense('');
@@ -1164,6 +1165,20 @@ $('sNotif').onclick=async()=>{
   if(perm==='granted'){S.settings.lockNotif=true;save();await syncLockNotif();toast(S.timers.length?'Activée : regarde l’écran verrouillé':'Activée : elle apparaîtra au prochain chrono');}
   else alert('Les notifications ne sont pas permises. Va dans Réglages de l’iPhone › Notifications › Mes heures pour les permettre.');
   rSettings();};
+$('sNotifT').onclick=async()=>{const out=[],log=m=>{out.push(m);$('sNotifDiag').textContent=out.join('\n');};
+  const ios=/iPhone|iPad/.test(navigator.userAgent),m=navigator.userAgent.match(/OS (\d+)_(\d+)/);
+  log('Appareil : '+(ios?'iOS '+(m?m[1]+'.'+m[2]:'?'):navigator.platform));
+  log('Ouverte depuis l’écran d’accueil : '+((navigator.standalone||matchMedia('(display-mode: standalone)').matches)?'oui':'NON — ouvre l’app depuis son icône'));
+  if(!('Notification' in window)){log('❌ Notifications non disponibles ici.');return;}
+  log('Permission : '+Notification.permission);
+  if(Notification.permission!=='granted'){const p=await Notification.requestPermission();log('Après demande : '+p);if(p!=='granted')return;}
+  if(!('serviceWorker' in navigator)){log('❌ Service worker non disponible.');return;}
+  let reg;try{reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,ko)=>setTimeout(()=>ko(new Error('délai dépassé')),5000))]);log('Service worker : prêt');}catch(e){log('❌ Service worker : '+e.message);return;}
+  try{await reg.showNotification('Test Mes heures',{body:'Si tu vois ceci, les notifications fonctionnent.',tag:'test-'+Date.now()});log('✓ Notification envoyée. Verrouille le téléphone et regarde.');}
+  catch(e){log('❌ showNotification : '+(e.name||'')+' '+e.message);}
+  try{const ns=await reg.getNotifications();log('Notifications affichées par l’app : '+ns.length);}catch(e){log('getNotifications : '+e.message);}
+  if(window._notifErr)log('Dernière erreur du chrono : '+window._notifErr);
+  log('Chronos en cours : '+S.timers.length+' · option activée : '+(S.settings.lockNotif?'oui':'non'));};
 $('sGlSave').onclick=()=>{const g={};Object.keys(EXP_TYPES).forEach(k=>{const v=$('gl_'+k).value.trim();if(v)g[k]=v;});S.settings.gl=g;save();toast('Comptes enregistrés');};
 $('sSave').onclick=()=>{S.settings.name=$('sName').value.trim();S.settings.nextInv=$('sNextInv').value.trim();S.settings.round=$('sRound').value;S.settings.kmRate=$('sKm').value;save();toast('Enregistré');};
 const me=()=>S.settings.name?' – '+S.settings.name:'';
