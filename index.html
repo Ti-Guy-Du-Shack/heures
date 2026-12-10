@@ -325,7 +325,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.16';
+const VERSION='1.17';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -721,7 +721,7 @@ function editExpense(e,isNew){
           if(r.gst){flash($('dG'));got.push('TPS');}if(r.qst){flash($('dQs'));got.push('TVQ');}}
         recalc('tot');flash($('dPre'));}
       if(r.date&&isNew&&(force||$('dD').value===today())&&r.date!==$('dD').value){$('dD').value=r.date;flash($('dD'));got.push('date');}
-      st.textContent=got.length?'✓ Lu : '+got.join(', ')+'. Vérifie avant d’enregistrer.':(r.supplier||r.total?'Rien de nouveau à remplir.':'Je n’ai pas pu lire le fournisseur ni le total. Essaie une photo plus nette ou le mode document.');
+      st.textContent=got.length?'✓ Lu : '+got.join(', ')+(r.computed?' (total = sous-total + taxes du reçu)':'')+'. Vérifie avant d’enregistrer.':(r.supplier||r.total?'Rien de nouveau à remplir.':'Je n’ai pas pu lire le fournisseur ni le total. Essaie une photo plus nette ou le mode document.');
     }catch(err){if($('dOcr'))st.textContent='Lecture impossible : '+(navigator.onLine?err.message:'il faut Internet la première fois.');}};
   let AE=null;AE=attEditor(e,{onImage:b=>{if(!isKm())readInvoice(b,false);},onRetouch:b=>{if(!isKm())readInvoice(b,false);},
     onChange:()=>{const w=$('dOcrW');if(w&&AE)w.classList.toggle('hidden',!AE.hasImage());}});
@@ -1363,16 +1363,22 @@ function parseReceipt(txt){
   const N=l=>l.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
   const amtRe=/(?:^|[^\d])(\d{1,3}(?:[ ,.]\d{3})+|\d+)\s?[.,]\s?(\d{2})(?!\d)/g;
   const amts=l=>[...l.matchAll(amtRe)].map(m=>Number(m[1].replace(/[ ,.]/g,'')+'.'+m[2])).filter(v=>v>0&&v<100000);
+  // montants « souples » pour les lignes de taxes et de sous-total : « 0,235 » (le $ lu comme un 5) → 0,23 ; « 0, 69 3 $ » → 0,69
+  const loose=l=>{const m=[...l.replace(/\d{6,}/g,' ').matchAll(/(\d{1,5})\s?[.,]\s?(\d{2})/g)];return m.length?Number(m[m.length-1][1]+'.'+m[m.length-1][2]):null;};
+  const SUBRE=/SOUS\W{0,3}\S?OTAL|SUB\W{0,2}TOTAL|S\/TOTAL|TOTAL PARTIEL/,TAXTOT=/TOTAL (DES )?TAXES?|TAX(ES)? TOTAL|TOTAL TAX/;
+  let sub=null,taxTot=null;
+  lines.forEach((l,i)=>{const L=N(l);
+    if(sub==null&&SUBRE.test(L)){sub=loose(l)??(lines[i+1]?loose(lines[i+1]):null);}
+    if(taxTot==null&&TAXTOT.test(L)){taxTot=loose(l);}});
   let total=null,best=0;
   lines.forEach((l,i)=>{const L=N(l);
-    if(/SOUS\s*-?\s*TOTAL|SUB\s*-?\s*TOTAL|S\/TOTAL|TOTAL (DES )?(TPS|TVQ|TVH|TAXES?|GST|QST|HST|PST)|TOTAL PARTIEL|ECONOMI|SAVINGS|POINTS|ARTICLES|ITEMS/.test(L))return;
+    if(SUBRE.test(L)||TAXTOT.test(L)||/TOTAL (DES )?(TPS|TVQ|TVH|GST|QST|HST|PST)|ECONOMI|SAVINGS|POINTS|ARTICLES|ITEMS|CHANGE|MONNAIE|POURBOIRE SUGG/.test(L))return;
     let sc=0;
     if(/\bTOTAL\b|\bMONTANT\b|\bAMOUNT\b|BALANCE|A PAYER|\bDU\b|\bDUE\b|PAYE|PAID|VISA|MASTERCARD|DEBIT|INTERAC/.test(L))sc=1;
     if(/\bTOTAL\b/.test(L))sc=2;
     if(/GRAND TOTAL|TOTAL A PAYER|MONTANT DU|AMOUNT DUE|TOTAL DUE|TOTAL TTC|MONTANT TOTAL|TOTAL AMOUNT|NET A PAYER|MONTANT PAYE|AMOUNT PAID|TOTAL PAYE|TOTAL PAID/.test(L))sc=3;
     if(!sc)return;let v=amts(l);if(!v.length&&lines[i+1])v=amts(lines[i+1]);if(!v.length)return;
-    const val=v[v.length-1];if(sc>best||(sc===best&&val>total)){best=sc;total=val;}});
-  if(total==null){const all=lines.flatMap(amts);if(all.length)total=Math.max(...all);}
+    const val=v[v.length-1];if(sub!=null&&val<sub)return;if(sc>best||(sc===best&&val>total)){best=sc;total=val;}});
   let supplier='';
   for(const l of lines.slice(0,8)){const L=N(l),letters=(l.match(/[A-Za-zÀ-ÿ]/g)||[]).length;
     if(letters<3||letters/l.length<0.5)continue;
@@ -1386,12 +1392,17 @@ function parseReceipt(txt){
     if(a>12&&b<=12)date=`${y}-${pad(b)}-${pad(a)}`;else if(b>12&&a<=12)date=`${y}-${pad(a)}-${pad(b)}`;}
   if(date){const d=new Date(date+'T12:00');if(isNaN(d)||d>new Date()||Date.now()-d>400*86400000)date='';}
   let gst=null,qst=null;
-  lines.forEach(l=>{const L=N(l);if(/TOTAL|SOUS|SUB|NO\.?\s*(TPS|TVQ|GST|QST)|#|ENREG|REG/.test(L)&&!/TOTAL (DES )?(TPS|TVQ|GST|QST)/.test(L))return;
-    const v=amts(l);if(!v.length)return;const val=v[v.length-1];
-    const isG=/\b(TPS|GST|TVH|HST)\b/.test(L),isQ=/\b(TVQ|QST)\b/.test(L);
-    if(isG&&!isQ&&gst==null)gst=val;else if(isQ&&!isG&&qst==null)qst=val;});
-  if(total&&gst&&gst>total*0.2)gst=null;if(total&&qst&&qst>total*0.2)qst=null;
-  return {supplier,total,date,gst,qst};
+  lines.forEach(l=>{const L=N(l);if(SUBRE.test(L)||TAXTOT.test(L)||/#|\d{6,}|ENREG|\bREG|\bNO\.?\s*(TPS|TVQ|GST|QST)|\bRT\d|TQ\d/.test(L))return;
+    const isG=/\b(TPS|GST|TVH|HST)\b/.test(L),isQ=/\b(TVQ|QST)\b/.test(L);if(isG===isQ)return;
+    const val=loose(l);if(val==null)return;if(isG&&gst==null)gst=val;else if(isQ&&qst==null)qst=val;});
+  const r2=v=>Math.round(v*100)/100;
+  if(taxTot!=null){if(gst==null&&qst!=null&&taxTot>=qst)gst=r2(taxTot-qst);else if(qst==null&&gst!=null&&taxTot>=gst)qst=r2(taxTot-gst);}
+  const ref=sub||total;if(ref&&gst&&gst>ref*0.2)gst=null;if(ref&&qst&&qst>ref*0.2)qst=null;
+  // total illisible (ex. imprimé blanc sur noir) : sous-total + taxes du reçu
+  let computed=false;
+  if(total==null&&sub!=null){total=r2(sub+(gst||0)+(qst||0));computed=true;}
+  if(total==null){const all=lines.flatMap(amts);if(all.length)total=Math.max(...all);}
+  return {supplier,total,date,gst,qst,sub,computed};
 }
 
 /* ================= Feuille (dialogue) ================= */
