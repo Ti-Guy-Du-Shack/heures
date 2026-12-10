@@ -273,6 +273,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <input type="file" id="sLogoFile" accept="image/*" class="hidden">
     </div>
     <div class="card">
+      <h2>Écran verrouillé</h2>
+      <p class="muted">Pendant qu’un chrono tourne, une notification reste sur l’écran verrouillé : projet, heure de début, pauses. Elle change quand tu mets en pause et disparaît à l’arrêt.</p>
+      <p class="muted" id="sNotifSt"></p>
+      <div class="btns"><button class="sec" id="sNotif">Activer</button></div>
+    </div>
+    <div class="card">
       <h2>Comptes comptables (facultatif)</h2>
       <p class="muted">Si ta comptable te donne un numéro de compte par catégorie, il sera inclus dans le rapport de dépenses.</p>
       <div id="sGl"></div>
@@ -325,7 +331,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.17';
+const VERSION='1.18';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -333,7 +339,7 @@ function load(){try{S=Object.assign(blank(),JSON.parse(localStorage.getItem(KEY)
   migrate();}
 function migrate(){S.settings=Object.assign(blank().settings,S.settings||{});S.timers=Array.isArray(S.timers)?S.timers:[];
   if(S.timer){S.timers.push(S.timer);}delete S.timer;}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Erreur de sauvegarde : '+e.message);}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){toast('Erreur de sauvegarde : '+e.message);}if(S.settings&&S.settings.lockNotif)syncLockNotif();}
 load();
 
 /* ================= Utilitaires ================= */
@@ -406,7 +412,7 @@ function pinPad(title,onDone,sub=''){
 }
 const lmsg=m=>{const e=$('lMsg');if(e)e.textContent=m;};
 async function checkPin(p){const a=getAuth();if(await sha(a.salt+p)===a.pin){unlock();}else{lmsg('NIP incorrect');}}
-function unlock(){unlocked=true;showLogo();$('lock').classList.add('hidden');$('lock').innerHTML='';render();}
+function unlock(){unlocked=true;syncLockNotif();showLogo();$('lock').classList.add('hidden');$('lock').innerHTML='';render();}
 function setupPin(){
   pinPad('Choisis un NIP à 6 chiffres',p1=>{
     pinPad('Confirme ton NIP',async p2=>{
@@ -478,6 +484,21 @@ function timerButtons(pid,big){const t=timerOf(pid),c=big?'big ':'';
   return `<div class="btns">${t.pausedAt?`<button class="${c}" data-act="resume" data-p="${pid}">▶ Reprendre</button>`:`<button class="${c}warn" data-act="pause" data-p="${pid}">❚❚ Pause</button>`}<button class="${c}danger" data-act="stop" data-p="${pid}">■ Arrêter</button></div>`;}
 function bindActs(root){root.querySelectorAll('[data-act]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();const pid=b.dataset.p;
   ({start:()=>startTimer(pid,view==='chrono'?$('tDesc').value:''),pause:()=>pauseTimer(pid),resume:()=>resumeTimer(pid),stop:()=>stopTimer(pid),exp:()=>newExpense(pid)})[b.dataset.act]();});}
+
+/* ---- notification sur l'écran verrouillé pendant qu'un chrono tourne ---- */
+let notifBusy=null;
+function syncLockNotif(){notifBusy=(notifBusy||Promise.resolve()).then(async()=>{try{
+  if(!('serviceWorker' in navigator)||!('Notification' in window))return;
+  const reg=await navigator.serviceWorker.ready,ex=await reg.getNotifications().catch(()=>[]);
+  const on=S.settings.lockNotif&&Notification.permission==='granted',want=new Map();
+  if(on)S.timers.forEach(t=>{const p=project(t.projectId);if(p)want.set('chrono-'+t.projectId,{t,p,sig:[t.startTs,t.pausedAt||0,t.pausedMs||0].join('|')});});
+  for(const n of ex){if(!n.tag||!n.tag.startsWith('chrono-'))continue;const w=want.get(n.tag);if(!w||n.data?.sig!==w.sig)n.close();else want.delete(n.tag);}
+  for(const [tag,{t,p,sig}] of want){const lbl=(p.number?p.number+' · ':'')+p.name;
+    const title=t.pausedAt?`❚❚ En pause — ${lbl}`:`⏱ En cours — ${lbl}`;
+    const body=t.pausedAt?`En pause depuis ${hm(new Date(t.pausedAt))} · ${fmtClock(timerElapsed(t)).slice(0,-3)} travaillées`
+      :`Démarré à ${hm(new Date(t.startTs))}${t.pausedMs?' · pauses '+Math.round(t.pausedMs/60000)+' min':''}${t.desc?' · '+t.desc:''}`;
+    await reg.showNotification(title,{tag,body,data:{sig},silent:true,icon:'icon-192.png',badge:'icon-192.png',timestamp:t.pausedAt||t.startTs});}
+}catch(_){}});return notifBusy;}
 
 /* ---- écran En cours ---- */
 $('hExp').onclick=()=>newExpense('');
@@ -653,12 +674,13 @@ function editExpense(e,isNew){
   <div id="dSupW"><label>Fournisseur</label><input id="dF" value="${esc(e.supplier||'')}" placeholder="Ex. : Canadian Tire, Esso, Hôtel…" autocomplete="off" autocorrect="off"><div class="chips" id="dFs"></div></div>
   <div id="dKm" class="row"><div><label>Kilomètres</label><input type="number" inputmode="decimal" step="0.1" min="0" id="dQ" value="${esc(e.qty)}"></div>
   <div><label>Taux $/km (facultatif)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dU" value="${esc(e.unit)}"></div></div>
-  <div id="dTaxW"><label>Taxes</label><select id="dTx"><option value="qc">Québec : TPS 5 % + TVQ 9,975 %</option><option value="none">Aucune taxe</option><option value="man">Montants de taxes entrés à la main</option></select></div>
+  <div id="dTaxW"></div>
   <div class="row"><div id="dPreW"><label>Avant taxes</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dPre" value="${e.amount?(Math.round((e.amount-(Number(e.gst)||0)-(Number(e.qst)||0))*100)/100).toFixed(2):''}"></div>
   <div><label>Total</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dA" value="${e.amount?e.amount:''}"></div></div>
   <div id="dTaxV" class="row"><div><label>TPS / TVH</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dG" value="${e.gst?e.gst:''}"></div>
   <div><label>TVQ</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dQs" value="${e.qst?e.qst:''}"></div></div>
-  <div class="muted" id="dTxH"></div>
+  <div id="dTxH"><div class="btns" style="margin-top:8px"><button type="button" class="sec" id="dCalcQ" style="padding:9px 6px">🧮 Taxes du Québec</button><button type="button" class="sec" id="dCalcT" style="padding:9px 6px">＝ Compléter</button></div>
+  <div class="muted">🧮 calcule la TPS (5 %) et la TVQ (9,975 %) sur le montant avant taxes, ou sur le total si l’avant-taxes est vide. ＝ calcule la case vide (avant taxes ou total) avec les taxes inscrites. Rien ne change sans que tu touches un bouton.</div></div>
   <label>Date</label><input type="date" id="dD" value="${e.date}">
   <div class="muted" id="dCalc"></div>
   <label>Description</label><textarea id="dDe" placeholder="Ex. : pièces pour essai, aller-retour Mirabel, n° de reçu…">${esc(e.desc)}</textarea>
@@ -679,22 +701,17 @@ function editExpense(e,isNew){
   $('dP').onchange=()=>{if(isKm())$('dU').value=projKm(project($('dP').value))||'';upd();};
   $('dCur').onchange=upd;$('dQ').oninput=upd;$('dU').oninput=upd;
   const upd0=upd;upd=()=>{upd0();['dTaxW','dPreW','dTaxV','dTxH'].forEach(i=>$(i).classList.toggle('hidden',isKm()));};
-  /* ---- avant taxes / taxes / total : on entre l'un ou l'autre, l'app calcule le reste ---- */
-  const N=id=>Number(String($(id).value).replace(',','.'))||0,r2=v=>Math.round(v*100)/100,setv=(id,v)=>{$(id).value=v?v.toFixed(2):'';};
-  $('dTx').value=e.taxMode||(isNew?(curNow()==='USD'?'none':'qc'):((Number(e.gst)||Number(e.qst))?'man':'none'));
-  let lastE='tot';
-  const recalc=src=>{if(isKm())return;if(src==='pre'||src==='tot')lastE=src;const m=$('dTx').value;
-    if(m==='qc'){if(lastE==='pre'){const p=N('dPre'),g=r2(p*0.05),q=r2(p*0.09975);setv('dG',g);setv('dQs',q);setv('dA',p?r2(p+g+q):0);}
-      else{const t=N('dA'),b=t/1.14975,g=r2(b*0.05),q=r2(b*0.09975);setv('dG',t?g:0);setv('dQs',t?q:0);setv('dPre',t?r2(t-g-q):0);}}
-    else if(m==='none'){$('dG').value='';$('dQs').value='';if(lastE==='pre')setv('dA',N('dPre'));else setv('dPre',N('dA'));}
-    else{if(lastE==='pre')setv('dA',N('dPre')?r2(N('dPre')+N('dG')+N('dQs')):0);else setv('dPre',N('dA')?r2(N('dA')-N('dG')-N('dQs')):0);}
-    $('dG').readOnly=$('dQs').readOnly=m==='none';
-    $('dTxH').textContent=m==='qc'?'Entre le montant avant taxes OU le total : le reste se calcule (TPS 5 %, TVQ 9,975 % du montant avant taxes).'
-      :m==='none'?'Sans taxes : avant taxes = total.':'Entre les taxes du reçu, puis le montant avant taxes OU le total.';};
-  $('dPre').oninput=()=>recalc('pre');
-  $('dA').oninput=()=>{if(!isKm())recalc('tot');};
-  const taxEdit=()=>{if($('dTx').value==='qc')$('dTx').value='man';recalc('tax');};$('dG').oninput=taxEdit;$('dQs').oninput=taxEdit;
-  $('dTx').onchange=()=>recalc('mode');
+  /* ---- avant taxes / taxes / total : calculs seulement sur demande (boutons) ---- */
+  const N=id=>Number(String($(id).value).replace(',','.'))||0,r2=v=>Math.round(v*100)/100,setv=(id,v)=>{$(id).value=v||v===0?v.toFixed(2):'';};
+  $('dCalcQ').onclick=()=>{const p=N('dPre'),t=N('dA');
+    if(p){const g=r2(p*0.05),q=r2(p*0.09975);setv('dG',g);setv('dQs',q);setv('dA',r2(p+g+q));[$('dG'),$('dQs'),$('dA')].forEach(flash);}
+    else if(t){const b=t/1.14975,g=r2(b*0.05),q=r2(b*0.09975);setv('dG',g);setv('dQs',q);setv('dPre',r2(t-g-q));[$('dG'),$('dQs'),$('dPre')].forEach(flash);}
+    else toast('Entre d’abord le montant avant taxes ou le total');};
+  $('dCalcT').onclick=()=>{const p=N('dPre'),t=N('dA'),g=N('dG'),q=N('dQs');
+    if(p&&!t){setv('dA',r2(p+g+q));flash($('dA'));}
+    else if(t&&!p){setv('dPre',r2(t-g-q));flash($('dPre'));}
+    else if(p&&t){setv('dA',r2(p+g+q));flash($('dA'));toast('Total recalculé : avant taxes + TPS + TVQ');}
+    else toast('Entre d’abord le montant avant taxes ou le total');};
   /* ---- fournisseurs déjà utilisés : suggestions pendant la frappe ---- */
   const nrm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
   const known=(()=>{const m=new Map();S.entries.filter(x=>isExp(x)&&x.supplier&&x.id!==e.id).sort((a,b)=>(b.date+(b.created||0)).localeCompare(a.date+(a.created||0)))
@@ -706,20 +723,19 @@ function editExpense(e,isNew){
     box.querySelectorAll('[data-i]').forEach(b=>b.addEventListener('pointerdown',ev=>{ev.preventDefault();const k=known[b.dataset.i];
       $('dF').value=k.name;box.innerHTML='';
       if(isNew&&k.type&&k.type!=='km'&&k.type!==$('dT').value){const c=$('dTc').querySelector(`[data-t="${k.type}"]`);if(c)c.click();}
-      if(isNew&&k.taxMode&&k.taxMode!==$('dTx').value){$('dTx').value=k.taxMode;recalc('mode');}
       flash($('dF'));}));};
   $('dF').oninput=sugg;$('dF').onfocus=sugg;$('dF').onblur=()=>setTimeout(()=>{const b=$('dFs');if(b)b.innerHTML='';},150);
-  upd();recalc('init');
+  upd();
   /* ---- lecture de la facture (OCR) ---- */
   const readInvoice=async(blob,force)=>{if(!blob)return;const st=$('dOcr');
     try{st.textContent='Lecture de la facture…';
       const r=parseReceipt(await ocrImage(blob,pc=>{if($('dOcr'))st.textContent='Lecture de la facture… '+pc+' %';}));
       if(!$('dOcr'))return;const got=[];
       if(r.supplier&&(force||!$('dF').value.trim())){$('dF').value=r.supplier;flash($('dF'));got.push('fournisseur');}
-      if(r.total&&!isKm()&&(force||!$('dA').value)){$('dA').value=r.total.toFixed(2);lastE='tot';flash($('dA'));got.push('total');
-        if(r.gst||r.qst){$('dTx').value='man';$('dG').value=r.gst?r.gst.toFixed(2):'';$('dQs').value=r.qst?r.qst.toFixed(2):'';
-          if(r.gst){flash($('dG'));got.push('TPS');}if(r.qst){flash($('dQs'));got.push('TVQ');}}
-        recalc('tot');flash($('dPre'));}
+      if(r.total&&!isKm()&&(force||!$('dA').value)){setv('dA',r.total);flash($('dA'));got.push('total');
+        if(r.gst!=null||r.qst!=null){setv('dG',r.gst||0);setv('dQs',r.qst||0);if(r.gst){flash($('dG'));got.push('TPS');}if(r.qst){flash($('dQs'));got.push('TVQ');}}
+        const pre=r.sub!=null&&!r.computed?r.sub:r2(r.total-(r.gst||0)-(r.qst||0));
+        if(force||!$('dPre').value){setv('dPre',pre);flash($('dPre'));}}
       if(r.date&&isNew&&(force||$('dD').value===today())&&r.date!==$('dD').value){$('dD').value=r.date;flash($('dD'));got.push('date');}
       st.textContent=got.length?'✓ Lu : '+got.join(', ')+(r.computed?' (total = sous-total + taxes du reçu)':'')+'. Vérifie avant d’enregistrer.':(r.supplier||r.total?'Rien de nouveau à remplir.':'Je n’ai pas pu lire le fournisseur ni le total. Essaie une photo plus nette ou le mode document.');
     }catch(err){if($('dOcr'))st.textContent='Lecture impossible : '+(navigator.onLine?err.message:'il faut Internet la première fois.');}};
@@ -730,11 +746,13 @@ function editExpense(e,isNew){
   $('dX').onclick=()=>{closeSheet();render();};
   if(!isNew)$('dDel').onclick=async()=>{if(confirm('Supprimer cette dépense'+((e.attachments||[]).length?' et ses pièces jointes':'')+' ?')){await delAttsOf(e);S.entries=S.entries.filter(x=>x.id!==e.id);save();closeSheet();render();}};
   $('dS').onclick=async()=>{const pid=project($('dP').value)?$('dP').value:'';
-    const amt=Number(String($('dA').value).replace(',','.'))||0;
+    let amt=Number(String($('dA').value).replace(',','.'))||0;
+    if(!isKm()&&!amt&&N('dPre')){amt=r2(N('dPre')+N('dG')+N('dQs'));setv('dA',amt);}
+    if(!isKm()&&amt&&N('dPre')&&Math.abs(N('dPre')+N('dG')+N('dQs')-amt)>0.02&&!confirm(`Avant taxes + TPS + TVQ = ${(N('dPre')+N('dG')+N('dQs')).toFixed(2)}, mais le total est ${amt.toFixed(2)}.\n\nEnregistrer quand même ? Le total sera gardé et le montant avant taxes deviendra ${(amt-N('dG')-N('dQs')).toFixed(2)}.`))return;
     if(isKm()&&!(Number($('dQ').value)>0)){toast('Entre le nombre de km');return;}
     if(!isKm()&&!amt){toast('Entre le montant');return;}
     const n={...e,projectId:pid,currency:pid?'':$('dCur').value,date:$('dD').value||today(),type:$('dT').value,qty:isKm()?$('dQ').value:'',unit:isKm()?$('dU').value:'',
-      amount:Math.round(amt*100)/100,supplier:isKm()?'':$('dF').value.trim(),gst:isKm()?0:r2(N('dG')),qst:isKm()?0:r2(N('dQs')),taxMode:isKm()?'':$('dTx').value,desc:$('dDe').value.trim(),invoiceNo:$('dI').value.trim()};
+      amount:Math.round(amt*100)/100,supplier:isKm()?'':$('dF').value.trim(),gst:isKm()?0:r2(N('dG')),qst:isKm()?0:r2(N('dQs')),desc:$('dDe').value.trim(),invoiceNo:$('dI').value.trim()};
     $('dS').disabled=true;
     try{n.attachments=await AE.commit();}catch(err){$('dS').disabled=false;alert('Erreur en enregistrant les pièces jointes : '+err.message);return;}
     const i=S.entries.findIndex(x=>x.id===e.id);if(i>=0)S.entries[i]=n;else S.entries.push(n);
@@ -1131,12 +1149,21 @@ $('sLogoFile').onchange=async()=>{const f=$('sLogoFile').files[0];$('sLogoFile')
     S.settings.logo=d;save();showLogo();toast('Logo enregistré');
   }catch(e){alert('Impossible de lire cette image : '+e.message);}};
 function rSettings(){
+  {const ok='Notification' in window,perm=ok?Notification.permission:'',on=!!S.settings.lockNotif&&perm==='granted';
+   $('sNotifSt').textContent=!ok?'Disponible seulement dans l’app ouverte depuis l’écran d’accueil (iOS 16.4 ou plus récent).':perm==='denied'?'Notifications refusées : va dans Réglages de l’iPhone › Notifications › Mes heures pour les permettre.':on?'✓ Activée.':'Désactivée.';
+   $('sNotif').textContent=on?'Désactiver':'Activer';$('sNotif').disabled=!ok;}
   const gl=S.settings.gl||{};$('sGl').innerHTML=Object.entries(EXP_TYPES).map(([k,v])=>`<div class="row" style="align-items:center"><div style="flex:1.4;font-size:15px">${v}</div><div><input id="gl_${k}" value="${esc(gl[k]||'')}" placeholder="N° de compte"></div></div>`).join('');
   showLogo();$('sVer').textContent='Mes heures v'+VERSION;
   $('sName').value=S.settings.name;$('sNextInv').value=S.settings.nextInv;$('sRound').value=S.settings.round;$('sKm').value=S.settings.kmRate;
   const at=allAtts(),sz=at.reduce((x,a)=>x+(a.size||0),0);
   $('sLastBackup').textContent=(S.lastBackup?'Dernière sauvegarde : '+new Date(S.lastBackup).toLocaleString('fr-CA'):'Aucune sauvegarde encore.')+(at.length?` · Pièces jointes : ${at.length} (${fmtSize(sz)})`:'');
 }
+$('sNotif').onclick=async()=>{
+  if(S.settings.lockNotif&&Notification.permission==='granted'){S.settings.lockNotif=false;save();await syncLockNotif();rSettings();toast('Notification désactivée');return;}
+  let perm=Notification.permission;if(perm!=='granted')perm=await Notification.requestPermission();
+  if(perm==='granted'){S.settings.lockNotif=true;save();await syncLockNotif();toast(S.timers.length?'Activée : regarde l’écran verrouillé':'Activée : elle apparaîtra au prochain chrono');}
+  else alert('Les notifications ne sont pas permises. Va dans Réglages de l’iPhone › Notifications › Mes heures pour les permettre.');
+  rSettings();};
 $('sGlSave').onclick=()=>{const g={};Object.keys(EXP_TYPES).forEach(k=>{const v=$('gl_'+k).value.trim();if(v)g[k]=v;});S.settings.gl=g;save();toast('Comptes enregistrés');};
 $('sSave').onclick=()=>{S.settings.name=$('sName').value.trim();S.settings.nextInv=$('sNextInv').value.trim();S.settings.round=$('sRound').value;S.settings.kmRate=$('sKm').value;save();toast('Enregistré');};
 const me=()=>S.settings.name?' – '+S.settings.name:'';
