@@ -332,7 +332,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.19';
+const VERSION='1.20';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -444,7 +444,7 @@ function recoverFlow(){
     }else lmsg('Clé de secours invalide');};
 }
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){hiddenAt=Date.now();}
+  if(document.hidden){hiddenAt=Date.now();if(S.settings.lockNotif&&S.timers.length)syncLockNotif();}
   else{if(unlocked&&Date.now()-hiddenAt>60000)lockScreen();else if(unlocked)render();}
 });
 
@@ -493,12 +493,15 @@ function syncLockNotif(){notifBusy=(notifBusy||Promise.resolve()).then(async()=>
   const reg=await navigator.serviceWorker.ready,ex=await reg.getNotifications().catch(()=>[]);
   const on=S.settings.lockNotif&&Notification.permission==='granted',want=new Map();
   if(on)S.timers.forEach(t=>{const p=project(t.projectId);if(p)want.set('chrono-'+t.projectId,{t,p,sig:[t.startTs,t.pausedAt||0,t.pausedMs||0].join('|')});});
-  for(const n of ex){if(!n.tag||!n.tag.startsWith('chrono-'))continue;const w=want.get(n.tag);if(!w||n.data?.sig!==w.sig)n.close();else want.delete(n.tag);}
+  // iOS ne garde pas toujours « data » : on mémorise nous-mêmes la version affichée de chaque notification
+  let sigs={};try{sigs=JSON.parse(localStorage.getItem('heures_notif')||'{}');}catch(_){}
+  for(const n of ex){if(!n.tag||!n.tag.startsWith('chrono-'))continue;const w=want.get(n.tag);if(!w||sigs[n.tag]!==w.sig){n.close();delete sigs[n.tag];}else want.delete(n.tag);}
   for(const [tag,{t,p,sig}] of want){const lbl=(p.number?p.number+' · ':'')+p.name;
     const title=t.pausedAt?`❚❚ En pause — ${lbl}`:`⏱ En cours — ${lbl}`;
     const body=t.pausedAt?`En pause depuis ${hm(new Date(t.pausedAt))} · ${fmtClock(timerElapsed(t)).slice(0,-3)} travaillées`
       :`Démarré à ${hm(new Date(t.startTs))}${t.pausedMs?' · pauses '+Math.round(t.pausedMs/60000)+' min':''}${t.desc?' · '+t.desc:''}`;
-    await reg.showNotification(title,{tag,body,data:{sig},silent:true,icon:'icon-192.png',badge:'icon-192.png',timestamp:t.pausedAt||t.startTs});}
+    await reg.showNotification(title,{tag,body,data:{sig},silent:true,icon:'icon-192.png',badge:'icon-192.png',timestamp:t.pausedAt||t.startTs});sigs[tag]=sig;}
+  Object.keys(sigs).forEach(k=>{if(!S.timers.some(t=>'chrono-'+t.projectId===k))delete sigs[k];});localStorage.setItem('heures_notif',JSON.stringify(sigs));
 }catch(err){window._notifErr=String(err&&err.message||err);}});return notifBusy;}
 
 /* ---- écran En cours ---- */
