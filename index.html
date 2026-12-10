@@ -325,7 +325,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 'use strict';
 /* ================= Stockage ================= */
-const VERSION='1.14';
+const VERSION='1.15';
 const KEY='heures_v1', AUTH='heures_auth';
 const blank=()=>({clients:[],projects:[],entries:[],timers:[],settings:{name:'',nextInv:'',round:'0',kmRate:''},lastBackup:null});
 let S;
@@ -653,11 +653,13 @@ function editExpense(e,isNew){
   <div id="dSupW"><label>Fournisseur</label><input id="dF" value="${esc(e.supplier||'')}" placeholder="Ex. : Canadian Tire, Esso, Hôtel…"></div>
   <div id="dKm" class="row"><div><label>Kilomètres</label><input type="number" inputmode="decimal" step="0.1" min="0" id="dQ" value="${esc(e.qty)}"></div>
   <div><label>Taux $/km (facultatif)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dU" value="${esc(e.unit)}"></div></div>
-  <div class="row"><div><label>Montant total</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dA" value="${e.amount?e.amount:''}"></div>
-  <div><label>Date</label><input type="date" id="dD" value="${e.date}"></div></div>
-  <div id="dTaxW"><div class="row"><div><label>TPS / TVH</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dG" value="${e.gst?e.gst:''}"></div>
+  <div id="dTaxW"><label>Taxes</label><select id="dTx"><option value="qc">Québec : TPS 5 % + TVQ 9,975 %</option><option value="none">Aucune taxe</option><option value="man">Montants de taxes entrés à la main</option></select></div>
+  <div class="row"><div id="dPreW"><label>Avant taxes</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dPre" value="${e.amount?(Math.round((e.amount-(Number(e.gst)||0)-(Number(e.qst)||0))*100)/100).toFixed(2):''}"></div>
+  <div><label>Total</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dA" value="${e.amount?e.amount:''}"></div></div>
+  <div id="dTaxV" class="row"><div><label>TPS / TVH</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dG" value="${e.gst?e.gst:''}"></div>
   <div><label>TVQ</label><input type="number" inputmode="decimal" step="0.01" min="0" id="dQs" value="${e.qst?e.qst:''}"></div></div>
-  <div class="btns" style="margin-top:6px"><button class="sec" id="dTaxC" type="button" style="padding:8px">Calculer TPS + TVQ du Québec à partir du total</button></div></div>
+  <div class="muted" id="dTxH"></div>
+  <label>Date</label><input type="date" id="dD" value="${e.date}">
   <div class="muted" id="dCalc"></div>
   <label>Description</label><textarea id="dDe" placeholder="Ex. : pièces pour essai, aller-retour Mirabel, n° de reçu…">${esc(e.desc)}</textarea>
   <label>N° de facture</label><input id="dI" value="${esc(e.invoiceNo)}" placeholder="Vide = non facturé">
@@ -676,18 +678,34 @@ function editExpense(e,isNew){
     if(isKm()&&!$('dU').value)$('dU').value=projKm(project($('dP').value))||'';upd();});
   $('dP').onchange=()=>{if(isKm())$('dU').value=projKm(project($('dP').value))||'';upd();};
   $('dCur').onchange=upd;$('dQ').oninput=upd;$('dU').oninput=upd;
-  const upd0=upd;upd=()=>{upd0();$('dTaxW').classList.toggle('hidden',isKm());};upd();
-  $('dTaxC').onclick=()=>{const t=Number(String($('dA').value).replace(',','.'))||0;if(!t){toast('Entre d’abord le montant total');return;}
-    const base=t/1.14975;$('dG').value=(base*0.05).toFixed(2);$('dQs').value=(base*0.09975).toFixed(2);flash($('dG'));flash($('dQs'));};
+  const upd0=upd;upd=()=>{upd0();['dTaxW','dPreW','dTaxV','dTxH'].forEach(i=>$(i).classList.toggle('hidden',isKm()));};
+  /* ---- avant taxes / taxes / total : on entre l'un ou l'autre, l'app calcule le reste ---- */
+  const N=id=>Number(String($(id).value).replace(',','.'))||0,r2=v=>Math.round(v*100)/100,setv=(id,v)=>{$(id).value=v?v.toFixed(2):'';};
+  $('dTx').value=e.taxMode||(isNew?(curNow()==='USD'?'none':'qc'):((Number(e.gst)||Number(e.qst))?'man':'none'));
+  let lastE='tot';
+  const recalc=src=>{if(isKm())return;if(src==='pre'||src==='tot')lastE=src;const m=$('dTx').value;
+    if(m==='qc'){if(lastE==='pre'){const p=N('dPre'),g=r2(p*0.05),q=r2(p*0.09975);setv('dG',g);setv('dQs',q);setv('dA',p?r2(p+g+q):0);}
+      else{const t=N('dA'),b=t/1.14975,g=r2(b*0.05),q=r2(b*0.09975);setv('dG',t?g:0);setv('dQs',t?q:0);setv('dPre',t?r2(t-g-q):0);}}
+    else if(m==='none'){$('dG').value='';$('dQs').value='';if(lastE==='pre')setv('dA',N('dPre'));else setv('dPre',N('dA'));}
+    else{if(lastE==='pre')setv('dA',N('dPre')?r2(N('dPre')+N('dG')+N('dQs')):0);else setv('dPre',N('dA')?r2(N('dA')-N('dG')-N('dQs')):0);}
+    $('dG').readOnly=$('dQs').readOnly=m==='none';
+    $('dTxH').textContent=m==='qc'?'Entre le montant avant taxes OU le total : le reste se calcule (TPS 5 %, TVQ 9,975 % du montant avant taxes).'
+      :m==='none'?'Sans taxes : avant taxes = total.':'Entre les taxes du reçu, puis le montant avant taxes OU le total.';};
+  $('dPre').oninput=()=>recalc('pre');
+  $('dA').oninput=()=>{if(!isKm())recalc('tot');};
+  const taxEdit=()=>{if($('dTx').value==='qc')$('dTx').value='man';recalc('tax');};$('dG').oninput=taxEdit;$('dQs').oninput=taxEdit;
+  $('dTx').onchange=()=>recalc('mode');
+  upd();recalc('init');
   /* ---- lecture de la facture (OCR) ---- */
   const readInvoice=async(blob,force)=>{if(!blob)return;const st=$('dOcr');
     try{st.textContent='Lecture de la facture…';
       const r=parseReceipt(await ocrImage(blob,pc=>{if($('dOcr'))st.textContent='Lecture de la facture… '+pc+' %';}));
       if(!$('dOcr'))return;const got=[];
       if(r.supplier&&(force||!$('dF').value.trim())){$('dF').value=r.supplier;flash($('dF'));got.push('fournisseur');}
-      if(r.total&&!isKm()&&(force||!$('dA').value)){$('dA').value=r.total.toFixed(2);flash($('dA'));got.push('montant');}
-      if(r.gst&&!isKm()&&(force||!$('dG').value)){$('dG').value=r.gst.toFixed(2);flash($('dG'));got.push('TPS');}
-      if(r.qst&&!isKm()&&(force||!$('dQs').value)){$('dQs').value=r.qst.toFixed(2);flash($('dQs'));got.push('TVQ');}
+      if(r.total&&!isKm()&&(force||!$('dA').value)){$('dA').value=r.total.toFixed(2);lastE='tot';flash($('dA'));got.push('total');
+        if(r.gst||r.qst){$('dTx').value='man';$('dG').value=r.gst?r.gst.toFixed(2):'';$('dQs').value=r.qst?r.qst.toFixed(2):'';
+          if(r.gst){flash($('dG'));got.push('TPS');}if(r.qst){flash($('dQs'));got.push('TVQ');}}
+        recalc('tot');flash($('dPre'));}
       if(r.date&&isNew&&(force||$('dD').value===today())&&r.date!==$('dD').value){$('dD').value=r.date;flash($('dD'));got.push('date');}
       st.textContent=got.length?'✓ Lu : '+got.join(', ')+'. Vérifie avant d’enregistrer.':(r.supplier||r.total?'Rien de nouveau à remplir.':'Je n’ai pas pu lire le fournisseur ni le total. Essaie une photo plus nette ou le mode document.');
     }catch(err){if($('dOcr'))st.textContent='Lecture impossible : '+(navigator.onLine?err.message:'il faut Internet la première fois.');}};
@@ -702,7 +720,7 @@ function editExpense(e,isNew){
     if(isKm()&&!(Number($('dQ').value)>0)){toast('Entre le nombre de km');return;}
     if(!isKm()&&!amt){toast('Entre le montant');return;}
     const n={...e,projectId:pid,currency:pid?'':$('dCur').value,date:$('dD').value||today(),type:$('dT').value,qty:isKm()?$('dQ').value:'',unit:isKm()?$('dU').value:'',
-      amount:Math.round(amt*100)/100,supplier:isKm()?'':$('dF').value.trim(),gst:isKm()?0:Math.round((Number($('dG').value)||0)*100)/100,qst:isKm()?0:Math.round((Number($('dQs').value)||0)*100)/100,desc:$('dDe').value.trim(),invoiceNo:$('dI').value.trim()};
+      amount:Math.round(amt*100)/100,supplier:isKm()?'':$('dF').value.trim(),gst:isKm()?0:r2(N('dG')),qst:isKm()?0:r2(N('dQs')),taxMode:isKm()?'':$('dTx').value,desc:$('dDe').value.trim(),invoiceNo:$('dI').value.trim()};
     $('dS').disabled=true;
     try{n.attachments=await AE.commit();}catch(err){$('dS').disabled=false;alert('Erreur en enregistrant les pièces jointes : '+err.message);return;}
     const i=S.entries.findIndex(x=>x.id===e.id);if(i>=0)S.entries[i]=n;else S.entries.push(n);
